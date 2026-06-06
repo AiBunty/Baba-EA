@@ -1,0 +1,1864 @@
+#include <Canvas\Canvas.mqh>
+#include <Trade\Trade.mqh>
+#include <Trade\PositionInfo.mqh>
+#include <Trade\OrderInfo.mqh>
+
+#property copyright "Parin"
+#property version   "1.0"
+#property description "Baba EA - MT5 Production Edition"
+
+//--- Global Instances
+CTrade trade_engine;
+CPositionInfo position_info;
+COrderInfo order_info;
+
+enum LotSizingEnum {
+   LowRiskPreset = 5,
+   MidRiskPreset = 4,
+   HighRiskPreset = 3,
+   ExtremeRiskPreset = 7,
+   LotsEquity = 2,
+   LotsBalance = 1,
+   LotsDepositLoad = 6,
+   FixedLots = 0
+};
+
+enum AllowBuySellEnum {
+   AllowSell2 = 2,
+   AllowBuy1 = 1,
+   AllowBuySell0 = 0
+};
+
+enum eMaxDrawdownAction {
+   IgnoreNewUntilRestart = 3,
+   IgnoreNewSignals = 2,
+   CloseStopTradingUntilRestart = 1,
+   CloseStopTradingFor24h = 0
+};
+
+enum eDrawdownCalculation {
+   ThisStrategy = 1,
+   TheAccount = 0
+};
+
+class CCanvasX : public CCanvas { 
+public:
+   bool CCanvasX_12(string Para_0_st);
+};
+
+class SymbolInformation { 
+public:
+   string st_1; 
+   datetime da_2; 
+   datetime da_3; 
+   int in_4; 
+   bool bo_5; 
+   bool bo_6; 
+   datetime da_7; 
+   datetime da_8; 
+   double do_9; 
+   bool bo_10; 
+   bool bo_11; 
+   double do_12; 
+   double do_13; 
+   int in_14; 
+   int in_15; 
+   long lo_16; 
+   double do_17; 
+   bool bo_18; 
+   bool bo_19; 
+   bool bo_20; 
+   int in_21; 
+   double do_22; 
+   double do_23; 
+   double do_24; 
+   double do_25; 
+   double do_26; 
+   datetime da_27; 
+   datetime da_28; 
+   
+   void SymbolInformation_13() {}
+   void SymbolInformation_14() {}
+   void SymbolInformation_15() { SymbolInformation_13(); SymbolInformation_14(); }
+   ~SymbolInformation() {}
+};
+
+class CutTrade { 
+public:
+   long lo_1; 
+   double do_2; 
+   bool bo_3; 
+   
+   void CutTrade_17() {}
+   void CutTrade_18() {}
+   void CutTrade_19() { CutTrade_17(); CutTrade_18(); }
+   ~CutTrade() {}
+};
+
+//--- Input Parameters
+input string MM_Setting="Select the risk settings"; //------> MM & Risk settings <------
+input bool AllowOpeningNewGrid=true; //Allow Opening a new Grid?
+input LotSizingEnum LotSizingMethod=FixedLots; //Lot-sizing Method
+input double LotSizingValueFixed=0.1; //Fixed Lot
+input double LotSizingValueDynamic=10000; //Dynamic Lot (Balance/Equity based)
+input double LeYAvmEd7AJTmNuQjxb9ShBRBUCGNFUcTi=0.25; //Deposit Load %
+input bool FixedInitialDeposit=false; //Fixed Initial Deposit? (Tester only)
+input double MaximumLot=100; //Maximum Lot
+input bool AutoSplit=true; //Auto Split?
+input double MaximumSpread=10; //Maximum Spread, in pips
+input int MaximumSlippage=10; //Maximum Slippage for a non-ECN acc, in pips
+input int MaximumSymbols=2; //Maximum Symbols at a time
+input bool AllowHedging=true; //Allow Hedging?
+input bool AllowTradingOnHolidays=false; //Allow Trading on Holidays?
+input AllowBuySellEnum AllowToBuySell=AllowBuySell0; //Allow to Buy/Sell
+input double MinimumFreeMargin=0; //Minimum Free Margin % [0-disabled]
+input double MaximumDrawdown=100; //Max Floating Drawdown %
+input double MaximumDrawdownMoney=0; //Max Floating Drawdown in Money [0-disabled]
+input eMaxDrawdownAction MaximumDrawdownAction=CloseStopTradingFor24h; //Max Drawdown Action
+input eDrawdownCalculation DrawdownCalculation=ThisStrategy; //Max Drawdown Calculation
+input string Strategy_Setting="Select the strategy settings and symbols used"; //------> Strategy settings <------
+input string Symbols="AUDCAD,NZDCAD"; //Symbols separated by comma (custom if empty)
+input int HourToStartTrading=0; //Hour to Start Trading (broker's time)
+input int HourToStopTrading=23; //Hour to Stop Trading (broker's time)
+input int BollingerBandsPeriod=35; //Bollinger Bands Period
+input int RSI_Period=20; //RSI Period
+input int RSI_Value=15; //Maximum RSI Value
+input int Working_TimeFrame=15; //Working TimeFrame in minutes
+input string Strategy_Setting_TP="Select TP settings"; //------> TakeProfit settings <------
+input double InitialTP=10; //TakeProfit for Initial Trade, in pips
+input bool WeightedTP=true; //Weighted TakeProfit?
+input double GridTP=0; //TakeProfit for Grid, in pips (can also be zero or negative)
+input int BreakEvenAfterThisLevel=0; //Break Even after this Level [0-disabled]
+input bool HideTP=false; //Hide TakeProfit?
+input bool Use_OPO_Method=false; //Use OPO method to handle TP
+input ENUM_TIMEFRAMES OPO_TimeFrame=PERIOD_M15; //TF for OPO method
+input bool SmartTP=false; //Smart TakeProfit?
+input bool DoNotAdjustTPUnlessNewGrid=false; //Do not adjust TP unless new grid level opened
+input string Strategy_Setting_SL="Select SL settings"; //------> StopLoss settings <------
+input double GridSL=0; //StopLoss for Grid, in pips (1000pips if zero)
+input bool HideSL=false; //Hide StopLoss?
+input string Grid_Setting="Adjust the grid distance and multipliers"; //------> Grid settings <------
+input int TradeDistance=35; //Trade Distance
+input bool SmartDistance=true; //Smart Distance?
+input double TradeMultiplier_2nd=1; //2nd Trade Multiplier
+input double TradeMultiplier_3rd=2; //3rd-5th Trade Multiplier
+input double TradeMultiplier_6th=1.6; //6th- Trade Multiplier
+input int MaximumTrades=9; //Maximum Trades
+input int GridLevelToStart=1; //Grid Level to Start (1-initial trade)
+input bool KeepOriginalProfitLotSize=false; //Keep Original Profit Level & Lot Size
+input string Rollover_Setting="Rollover & News Settings"; //------> Rollover & News Settings <------
+input int RolloverStartHour=23; //Rollover Start Hour
+input int RolloverStartTime=45; //Rollover Start Minutes
+input int RolloverEndHour=0; //Rollover End Hour
+input int RolloverEndTime=15; //Rollover End Minutes
+input bool SendOrdersDuringRolloverTime=true; //Send Orders During Rollover?
+input bool TradeOnMonday=true; //Trade on Monday?
+input bool TradeOnTuesday=true; //Trade on Tuesday?
+input bool TradeOnWednesday=true; //Trade on Wednesday?
+input bool TradeOnThursday=true; //Trade on Thursday?
+input bool TradeOnFriday=true; //Trade on Friday?
+input bool NewsFilterEnabled=false; //Enable News Filter?
+input string Additional_Setting="Change the comment and UID if needed"; //------> Additional settings <------
+input string TradeComment="BABA"; //Trade Comment
+input int UID=0; //UID (0...9)
+input bool ShowPanel=true; //ShowPanel
+input bool ShowStats=true; //Show Statistics on Panel
+input bool ShowNextGridsPriceVolume=false; //Show Next Grid Price & Volume
+input int FontSize=6; //Panel Font Size
+
+//--- Global Work Variables
+string Global_1_st = "::W2.12LD_bmp\\BABA EA.bmp";
+string Global_2_st = "2.12";
+long Global_3_lo = 0;
+string Global_4_st = "";
+int Global_5_in = 0;
+datetime Global_7_da = 0;
+int Global_8_in = 0;
+CCanvasX Global_10_a_167;
+bool Global_11_bo = true;
+int Global_12_in = 3000;
+bool Global_13_bo = false;
+int Global_14_in = 50000;
+CutTrade Global_15_a_169_ko[];
+int Global_16_in = -1;
+double Global_17_lo_ko[];
+double Global_18_do_ko[];
+int Global_19_in = -1;
+int Global_20_in = 0;
+int Global_21_in = 15;
+SymbolInformation Global_22_a_168_ko[];
+ushort Global_23_sh = 0;
+int Global_24_in = 84570;
+double Global_25_do = 0.0000001;
+int Global_26_in = -1;
+datetime Global_27_lo = 0;
+int Global_28_in = 0;
+bool Global_29_bo = false;
+int Global_30_in = 0;
+bool Global_31_bo = false;
+int Global_32_in = -1;
+datetime Global_33_lo = 0;
+datetime Global_34_lo = 0;
+bool Global_35_bo = false;
+string Global_36_st = "Select pair";
+bool Global_37_bo = true;
+double Global_38_do = 0.0;
+bool Global_39_bo = true;
+int Global_40_in = 0;
+int Global_41_in = 0; // Current pair selector index
+int Global_42_in = 0; // Manual trade pending flag
+bool Global_43_bo = false; // Has trade been taken on selected symbol
+bool Global_44_bo = false; // Check if active trade exists on symbol
+//--- Dashboard Cache Variables (M15 Bar Close Updates - Low CPU)
+datetime Global_45_da = 0;  // Last M15 bar update time
+double Global_46_do = 0.0;  // Cached total buy lots
+double Global_47_do = 0.0;  // Cached total sell lots
+double Global_48_do = 0.0;  // Cached total buy P&L
+double Global_49_do = 0.0;  // Cached total sell P&L
+int Global_50_in = 0;       // Cached win rate %
+
+//--- Forward Declarations
+double lizong_36(string Para_0_st, double Para_1_do, int Para_2_in, double Para_3_do);
+void lizong_46();
+void lizong_49(bool Para_0_bo);
+void lizong_48(string Para_3_st);
+void lizong_27();
+void lizong_32(int Para_0_in);
+void lizong_37(int Para_0_in);
+void lizong_25(int Para_0_in);
+void lizong_26(int Para_0_in);
+void lizong_35();
+bool lizong_21(string Para_0_st, int Para_1_in, int Para_2_in);
+double lizong_22(string Para_0_st, int Para_1_in, int Para_2_in);
+double lizong_23(string Para_0_st, int Para_1_in, bool Para_2_bo, bool Para_3_bo);
+double lizong_24(string Para_0_st, int Para_1_in, int Para_2_in, bool Para_3_bo);
+void lizong_38(int Para_0_in, long Para_1_lo, int Para_2_in, string Para_3_st, double Para_4_do, int Para_5_in, double Para_6_do, double Para_7_do, double Para_8_do, double Para_9_do, double Para_10_do);
+void lizong_39(int Para_0_in, long Para_1_lo, int Para_2_in, string Para_3_st, double Para_4_do, int Para_5_in, double Para_6_do, double Para_7_do, double Para_8_do, double Para_9_do, double Para_10_do);
+bool lizong_44(int Para_0_in, int Para_1_lo, int Para_2_in, string Para_3_st, double Para_4_do, double Para_5_do, double Para_6_do, double Para_7_do, datetime Para_9_da, double Para_10_do);
+bool lizong_45(int Para_0_in, int Para_1_lo, int Para_2_in, string Para_3_st, double Para_4_do, double Para_5_do, double Para_6_do, double Para_7_do, datetime Para_9_da, double Para_10_do);
+void lizong_28(int Para_0_in);
+void lizong_29();
+bool lizong_30(string Para_0_st, int Para_1_in, int Para_2_in, double Para_3_do, double Para_4_do, double Para_5_do, double Para_6_do, double Para_7_do, double Para_8_do);
+void lizong_31(string Para_0_st, int Para_1_in, int Para_2_in, int Para_3_in, string Para_4_st, string Para_5_st, color Para_6_co, int Para_7_in);
+void lizong_33(int Para_0_in, bool Para_1_bo);
+double lizong_34(string Para_0_st, bool Para_1_bo);
+double lizong_40(int Para_0_in, double Para_1_do, int Para_2_in, int Para_3_in, double Para_4_in);
+double lizong_41(int Para_0_in, double Para_1_do, int Para_2_in);
+void lizong_42(int Para_0_in, double Para_1_do, int Para_2_in, int Para_3_in);
+void lizong_43(int Para_0_in, double Para_1_do, int Para_2_in, int Para_3_in);
+bool lizong_50(long Para_0_lo, string Para_1_st, int Para_2_in, int Para_3_in, int Para_4_in, int Para_5_in, int Para_6_in, int Para_7_in, string Para_8_st, string Para_9_st, int Para_10_in, int Para_11_in, int Para_12_in, int Para_13_in, char Para_14_ch, char Para_15_ch, char Para_16_ch, char Para_17_ch, long Para_18_lo);
+
+//--- Helper MT4-to-MT5 Compatibility Adapters
+datetime iTime(string symbol, int timeframe, int shift) {
+   datetime arr[];
+   if(CopyTime(symbol, (ENUM_TIMEFRAMES)timeframe, shift, 1, arr) > 0) return arr[0];
+   return 0;
+}
+double iClose(string symbol, int timeframe, int shift) {
+   double arr[];
+   if(CopyClose(symbol, (ENUM_TIMEFRAMES)timeframe, shift, 1, arr) > 0) return arr[0];
+   return 0;
+}
+double iOpen(string symbol, int timeframe, int shift) {
+   double arr[];
+   if(CopyOpen(symbol, (ENUM_TIMEFRAMES)timeframe, shift, 1, arr) > 0) return arr[0];
+   return 0;
+}
+double iHigh(string symbol, int timeframe, int shift) {
+   double arr[];
+   if(CopyHigh(symbol, (ENUM_TIMEFRAMES)timeframe, shift, 1, arr) > 0) return arr[0];
+   return 0;
+}
+double iLow(string symbol, int timeframe, int shift) {
+   double arr[];
+   if(CopyLow(symbol, (ENUM_TIMEFRAMES)timeframe, shift, 1, arr) > 0) return arr[0];
+   return 0;
+}
+int iBars(string symbol, int timeframe) {
+   return Bars(symbol, (ENUM_TIMEFRAMES)timeframe);
+}
+int iBarShift(string symbol, int timeframe, datetime time, bool exact=false) {
+   return iBarShift(symbol, (ENUM_TIMEFRAMES)timeframe, time, exact);
+}
+int iHighest(string symbol, int timeframe, int type, int count, int start) {
+   double arr[];
+   if(CopyHigh(symbol, (ENUM_TIMEFRAMES)timeframe, start, count, arr) > 0) return ArrayMaximum(arr) + start;
+   return -1;
+}
+int iLowest(string symbol, int timeframe, int type, int count, int start) {
+   double arr[];
+   if(CopyLow(symbol, (ENUM_TIMEFRAMES)timeframe, start, count, arr) > 0) return ArrayMinimum(arr) + start;
+   return -1;
+}
+int TimeMinute(datetime time) { MqlDateTime dt; TimeToStruct(time, dt); return dt.min; }
+int TimeHour(datetime time) { MqlDateTime dt; TimeToStruct(time, dt); return dt.hour; }
+int TimeDayOfWeek(datetime time) { MqlDateTime dt; TimeToStruct(time, dt); return dt.day_of_week; }
+int TimeMonth(datetime time) { MqlDateTime dt; TimeToStruct(time, dt); return dt.mon; }
+int TimeDay(datetime time) { MqlDateTime dt; TimeToStruct(time, dt); return dt.day; }
+int TimeYear(datetime time) { MqlDateTime dt; TimeToStruct(time, dt); return dt.year; }
+int Minute() { return TimeMinute(TimeCurrent()); }
+int Hour() { return TimeHour(TimeCurrent()); }
+
+//--- Broker Time Sync & World Timer Functions
+datetime GetBrokerServerTime() {
+   return TimeCurrent();  // MT5 broker server time
+}
+
+int GetBrokerHour() {
+   return TimeHour(GetBrokerServerTime());
+}
+
+int GetBrokerMinute() {
+   return TimeMinute(GetBrokerServerTime());
+}
+
+bool IsNewsEventTime() {
+   datetime currentTime = GetBrokerServerTime();
+   int hour = TimeHour(currentTime);
+   int minute = TimeMinute(currentTime);
+   int dow = TimeDayOfWeek(currentTime);
+   
+   // Check if within trading hours
+   if(hour >= HourToStartTrading && hour <= HourToStopTrading) {
+      // Check rollover time
+      if(hour == RolloverStartHour && minute >= RolloverStartTime) {
+         return true;
+      }
+      if(hour == RolloverEndHour && minute <= RolloverEndTime) {
+         return true;
+      }
+   }
+   return false;
+}
+
+bool IsRolloverTime() {
+   datetime currentTime = GetBrokerServerTime();
+   int hour = TimeHour(currentTime);
+   int minute = TimeMinute(currentTime);
+   
+   if(hour == RolloverStartHour && minute >= RolloverStartTime) return true;
+   if(hour == RolloverEndHour && minute <= RolloverEndTime) return true;
+   return false;
+}
+
+bool IsTradingAllowedByTime() {
+   datetime currentTime = GetBrokerServerTime();
+   int hour = TimeHour(currentTime);
+   int dow = TimeDayOfWeek(currentTime);
+   
+   // Check day of week
+   if(dow == 0 && !TradeOnMonday) return false;
+   if(dow == 1 && !TradeOnTuesday) return false;
+   if(dow == 2 && !TradeOnWednesday) return false;
+   if(dow == 3 && !TradeOnThursday) return false;
+   if(dow == 4 && !TradeOnFriday) return false;
+   if(dow == 5 || dow == 6) return false; // Weekend
+   
+   // Check trading hours
+   if(hour < HourToStartTrading || hour > HourToStopTrading) return false;
+   
+   return true;
+}
+
+//--- Check if M15 bar has closed (for low-CPU updates)
+bool IsNewM15Bar() {
+   datetime current_m15_open = iTime(_Symbol, PERIOD_M15, 0);
+   if(current_m15_open != Global_45_da) {
+      Global_45_da = current_m15_open;
+      return true;
+   }
+   return false;
+}
+
+//--- Calculate Buy/Sell totals (called only on M15 bar close - Low CPU)
+void UpdateDashboardStats() {
+   Global_46_do = 0.0;  // Buy lots
+   Global_47_do = 0.0;  // Sell lots
+   Global_48_do = 0.0;  // Buy P&L
+   Global_49_do = 0.0;  // Sell P&L
+   int totalTrades = 0;
+   int winTrades = 0;
+   
+   for(int i = PositionsTotal() - 1; i >= 0; i--) {
+      if(PositionSelect(i)) {
+         double lot = PositionGetDouble(POSITION_VOLUME);
+         double pnl = PositionGetDouble(POSITION_PROFIT);
+         int type = (int)PositionGetInteger(POSITION_TYPE);
+         
+         totalTrades++;
+         if(pnl > 0) winTrades++;
+         
+         if(type == POSITION_TYPE_BUY) {
+            Global_46_do += lot;
+            Global_48_do += pnl;
+         } else {
+            Global_47_do += lot;
+            Global_49_do += pnl;
+         }
+      }
+   }
+   
+   // Calculate win rate %
+   Global_50_in = (totalTrades > 0) ? (int)((winTrades * 100.0) / totalTrades) : 0;
+}
+
+//--- Helper Function: Check if symbol has active trades
+bool HasActiveTradeOnSymbol(string symbol) {
+   for(int i = PositionsTotal() - 1; i >= 0; i--) {
+      if(PositionSelect(i)) {
+         if(PositionGetString(POSITION_SYMBOL) == symbol) {
+            return true;
+         }
+      }
+   }
+   return false;
+}
+
+color RGB(int red, int green, int blue) {
+   return (color)(((red & 0xFF) | ((green & 0xFF) << 8) | ((blue & 0xFF) << 16)));
+}
+
+//--- Core Adapter Strategy Replacement for MarketInfo Engine
+double MarketInfo(string symbol, int type) {
+   switch(type) {
+      case 9:  return SymbolInfoDouble(symbol, SYMBOL_ASK);
+      case 10: return SymbolInfoDouble(symbol, SYMBOL_BID);
+      case 11: return SymbolInfoDouble(symbol, SYMBOL_POINT);
+      case 12: return (double)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
+      case 13: return (double)SymbolInfoInteger(symbol, SYMBOL_SPREAD);
+      case 14: return (double)SymbolInfoInteger(symbol, SYMBOL_TRADE_STOPS_LEVEL);
+      case 16: return SymbolInfoDouble(symbol, SYMBOL_TRADE_TICK_VALUE);
+      case 32: return SymbolInfoDouble(symbol, SYMBOL_MARGIN_INITIAL);
+      case 33: return SymbolInfoDouble(symbol, SYMBOL_TRADE_TICK_SIZE);
+      default: return 0;
+   }
+}
+
+double AccountFreeMarginCheck(string symbol, int cmd, double volume) {
+   double margin;
+   if(OrderCalcMargin((ENUM_ORDER_TYPE)cmd, symbol, volume, SymbolInfoDouble(symbol, SYMBOL_ASK), margin)) {
+      return AccountInfoDouble(ACCOUNT_MARGIN_FREE) - margin;
+   }
+   return -1;
+}
+
+int NativeOrdersTotal() {
+   // MT4 compatibility: Count both open positions AND pending orders
+   int total = PositionsTotal();
+   // Count pending orders (orders in the order book)
+   for(int i = OrdersTotal() - 1; i >= 0; i--) {
+      if(OrderGetTicket(i) > 0) total++;
+   }
+   return total;
+}
+
+bool OrderSelect(int index, int select, int pool=0) {
+   // Handle both positions and pending orders
+   if(pool == 0) { // SELECT_BY_POS
+      // Try to select position first
+      if(index < PositionsTotal()) {
+         return PositionSelectByTicket(PositionGetTicket(index));
+      }
+      // Then try pending orders
+      int pending_idx = index - PositionsTotal();
+      if(pending_idx >= 0 && pending_idx < OrdersTotal()) {
+         return OrderSelect(OrderGetTicket(pending_idx));
+      }
+   } else if(pool == 1) { // SELECT_BY_TICKET
+      return OrderSelect(index);
+   }
+   return false;
+}
+
+int OrderTicket() { return (int)PositionGetInteger(POSITION_TICKET); }
+int OrderType() { 
+   long type = PositionGetInteger(POSITION_TYPE);
+   if(type == POSITION_TYPE_BUY) return 0;
+   if(type == POSITION_TYPE_SELL) return 1;
+   return -1;
+}
+string OrderSymbol() { return PositionGetString(POSITION_SYMBOL); }
+double OrderLots() { return PositionGetDouble(POSITION_VOLUME); }
+int OrderMagicNumber() { return (int)PositionGetInteger(POSITION_MAGIC); }
+double OrderTakeProfit() { return PositionGetDouble(POSITION_TP); }
+double OrderStopLoss() { return PositionGetDouble(POSITION_SL); }
+datetime OrderOpenTime() { return (datetime)PositionGetInteger(POSITION_TIME); }
+double OrderOpenPrice() { return PositionGetDouble(POSITION_PRICE_OPEN); }
+double OrderProfit() { return PositionGetDouble(POSITION_PROFIT); }
+double OrderSwap() { return PositionGetDouble(POSITION_SWAP); }
+double OrderCommission() {
+   if(!PositionSelect(Symbol())) return 0.0;
+   
+   ulong posTicket = PositionGetTicket(0);
+   double commission = 0.0;
+   int deals = HistoryDealsTotal();
+   
+   for(int i = 0; i < deals; i++) {
+      ulong dealTicket = HistoryDealGetTicket(i);
+      long dealPosId = HistoryDealGetInteger(dealTicket, DEAL_POSITION_ID);
+      if(dealPosId == posTicket) {
+         double dealComm = HistoryDealGetDouble(dealTicket, DEAL_COMMISSION);
+         commission += dealComm;
+      }
+   }
+   return commission;
+}
+
+bool IsTradeAllowed(string symbol = "") {
+   if(symbol == "") symbol = Symbol();
+   int tradeMode = (int)SymbolInfoInteger(symbol, SYMBOL_TRADE_MODE);
+   return (tradeMode == SYMBOL_TRADE_MODE_FULL || tradeMode == SYMBOL_TRADE_MODE_CLOSEONLY);
+}
+
+int OrderSend(string symbol, int cmd, double volume, double price, int slippage, double stoploss, double takeprofit, string comment, int magic, datetime expiration, int arrow_color) {
+   trade_engine.SetExpertMagicNumber(magic);
+   trade_engine.SetDeviationInPoints(slippage);
+   if(cmd == 0) {
+      if(trade_engine.Buy(volume, symbol, price, stoploss, takeprofit, comment)) return (int)trade_engine.ResultOrder();
+   } else if(cmd == 1) {
+      if(trade_engine.Sell(volume, symbol, price, stoploss, takeprofit, comment)) return (int)trade_engine.ResultOrder();
+   }
+   return -1;
+}
+
+bool OrderModify(int ticket, double price, double stoploss, double takeprofit, datetime expiration, color arrow_color) {
+   if(PositionSelectByTicket(ticket)) {
+      return trade_engine.PositionModify(ticket, stoploss, takeprofit);
+   }
+   return false;
+}
+
+bool OrderClose(int ticket, double lots, double price, int slippage, color arrow_color) {
+   return trade_engine.PositionClose(ticket, slippage);
+}
+
+//--- Legacy MT5 Native Indicator Bridges
+double iStdDev(string symbol, int timeframe, int period, int deviation, int shift, int method, int price, int index) {
+   // MT5 built-in iStdDev returns int handle
+   int handle = ::iStdDev(symbol, (ENUM_TIMEFRAMES)timeframe, period, shift, (ENUM_MA_METHOD)method, (ENUM_APPLIED_PRICE)price);
+   if(handle == INVALID_HANDLE) return 0;
+   double values[];
+   if(CopyBuffer(handle, 0, index, 1, values) > 0) return values[0];
+   return 0;
+}
+double iMA(string symbol, int timeframe, int period, int shift, int method, int price, int index, int extra_param=0) {
+   // MT5 built-in iMA returns int handle
+   int handle = ::iMA(symbol, (ENUM_TIMEFRAMES)timeframe, period, shift, (ENUM_MA_METHOD)method, (ENUM_APPLIED_PRICE)price);
+   if(handle == INVALID_HANDLE) return 0;
+   double result[];
+   if(CopyBuffer(handle, 0, index, 1, result) > 0) return result[0];
+   return 0;
+}
+double iRSI(string symbol, int timeframe, int period, int price, int index) {
+   int handle = iRSI(symbol, (ENUM_TIMEFRAMES)timeframe, period, (ENUM_APPLIED_PRICE)price);
+   if(handle == INVALID_HANDLE) return 0;
+   double values[];
+   if(CopyBuffer(handle, 0, index, 1, values) > 0) return values[0];
+   return 0;
+}
+double iATR(string symbol, int timeframe, int period, int index) {
+   int handle = iATR(symbol, (ENUM_TIMEFRAMES)timeframe, period);
+   if(handle == INVALID_HANDLE) return 0;
+   double values[];
+   if(CopyBuffer(handle, 0, index, 1, values) > 0) return values[0];
+   return 0;
+}
+
+void HideTestIndicators(bool hide) {}
+
+int OnInit() {
+   int Local_2_in, Local_3_in, Local_4_in, Local_5_in, Local_6_in, Local_7_in, Local_8_in, Local_9_in, Local_10_in, Local_11_in;
+   int Local_12_in, Local_13_in, Local_14_in, Local_15_in, Local_16_in, Local_17_in, Local_18_in, Local_19_in, Local_20_in, Local_21_in;
+   int Local_25_in, Local_26_in;
+   bool Local_27_bo;
+   string symb[];
+   int Local_29_in, Local_30_in;
+   double Local_31_do, Local_32_do;
+   int Local_33_in, Local_34_in;
+
+   string tmp_st_1, tmp_st_2, tmp_st_3, tmp_st_9;
+   double tmp_do_4, tmp_do_5, tmp_do_8, tmp_do_10, tmp_do_11, tmp_do_14;
+   int tmp_in_6, tmp_in_7, tmp_in_12, tmp_in_13;
+
+   Print(TradeComment + " -> : Initializing..."); 
+   Global_30_in = 0;
+   Global_31_bo = false;
+   Local_2_in = 0;
+   Local_3_in = 1;
+   Local_4_in = 1 + 1;
+   Local_5_in = Local_4_in + 1;
+   Local_6_in = Local_4_in + Local_4_in;
+   Local_7_in = Local_5_in + Local_4_in;
+   Local_8_in = Local_5_in + Local_5_in;
+   Local_9_in = Local_6_in + Local_5_in;
+   Local_10_in = Local_8_in + Local_4_in;
+   Local_11_in = Local_8_in + Local_5_in;
+   Local_12_in = 0;
+   Local_13_in = 1;
+   Local_14_in = Local_4_in;
+   Local_15_in = Local_5_in;
+   Local_16_in = Local_5_in + 1;
+   Local_17_in = Local_6_in + 1;
+   Local_18_in = Local_17_in + 1;
+   Local_19_in = Local_4_in + Local_17_in;
+   Local_20_in = Local_16_in + Local_16_in;
+   Local_21_in = Local_20_in + 1;
+
+   Local_25_in = 1;
+   Local_26_in = 0;
+   Global_3_lo = AccountInfoInteger(ACCOUNT_LOGIN);
+   Global_4_st = AccountInfoString(ACCOUNT_NAME);
+   Sleep(500); 
+   if(!(MQLInfoInteger(MQL_TESTER))) {
+      EventSetTimer(5); 
+   }
+   Global_27_lo = TimeCurrent();
+   Global_29_bo = false;
+   Global_23_sh = StringGetCharacter(",", 0);
+   Global_16_in = -1;
+   Local_27_bo = MQLInfoInteger(MQL_TESTER);
+   Local_29_in = StringSplit(Symbols, Global_23_sh, symb);
+   
+   if(Local_29_in > 0 && !Local_27_bo) {
+      ArrayResize(Global_22_a_168_ko, Local_29_in, 0); 
+      for(Local_30_in = 0; Local_30_in < Local_29_in; Local_30_in++) {
+         tmp_st_1 = symb[Local_30_in];
+         StringTrimLeft(tmp_st_1);
+         tmp_st_2 = tmp_st_1;
+         StringTrimRight(tmp_st_2);
+         Global_22_a_168_ko[Local_30_in].st_1 = tmp_st_2;
+         if(Global_22_a_168_ko[Local_30_in].st_1 == "") {
+            Global_22_a_168_ko[Local_30_in].st_1 = "??????";
+            Print(TradeComment + " " + Global_22_a_168_ko[Local_30_in].st_1 + ": List of Symbols is incorrect! Check it for extra commas!"); 
+            Global_35_bo = true;
+         }
+         Global_22_a_168_ko[Local_30_in].da_2 = 0;
+         Global_22_a_168_ko[Local_30_in].in_4 = 0;
+         Global_22_a_168_ko[Local_30_in].bo_5 = false;
+         Global_22_a_168_ko[Local_30_in].bo_6 = false;
+         Global_22_a_168_ko[Local_30_in].da_7 = 0;
+         Global_22_a_168_ko[Local_30_in].da_8 = 0;
+         Global_22_a_168_ko[Local_30_in].do_9 = 0.0;
+         Global_22_a_168_ko[Local_30_in].bo_10 = false;
+         Global_22_a_168_ko[Local_30_in].bo_11 = false;
+         Global_22_a_168_ko[Local_30_in].do_12 = 1.0;
+         Global_22_a_168_ko[Local_30_in].do_13 = 0.0;
+         Global_22_a_168_ko[Local_30_in].in_14 = 0;
+         Global_22_a_168_ko[Local_30_in].in_15 = 0;
+         Global_22_a_168_ko[Local_30_in].lo_16 = 0;
+         Global_22_a_168_ko[Local_30_in].do_17 = 0.0;
+         Global_22_a_168_ko[Local_30_in].bo_18 = true;
+         Global_22_a_168_ko[Local_30_in].bo_19 = true;
+         Global_22_a_168_ko[Local_30_in].bo_20 = true;
+         Global_22_a_168_ko[Local_30_in].in_21 = 0;
+         tmp_st_3 = Global_22_a_168_ko[Local_30_in].st_1;
+         tmp_do_4 = 0.1;
+         tmp_do_5 = 0.1;
+         tmp_in_6 = 1;
+         for(tmp_in_7 = MaximumTrades - 1; tmp_in_6 <= tmp_in_7; tmp_in_7 = MaximumTrades - 1) {
+            tmp_do_5 = tmp_do_5 + lizong_36(tmp_st_3, tmp_do_4, tmp_in_6, 0.0);
+            tmp_in_6 = tmp_in_6 + 1;
+         }
+         if(tmp_do_4 > Global_25_do) {
+            tmp_do_8 = tmp_do_5 / tmp_do_4;
+         } else {
+            tmp_do_8 = 0.0;
+         }
+         Global_22_a_168_ko[Local_30_in].do_22 = tmp_do_8;
+         Global_22_a_168_ko[Local_30_in].do_23 = 0.0;
+         Global_22_a_168_ko[Local_30_in].do_24 = 0.0;
+         Global_22_a_168_ko[Local_30_in].do_25 = 0.0;
+         Global_22_a_168_ko[Local_30_in].do_26 = 0.0;
+      }
+   } else {
+      ArrayResize(Global_22_a_168_ko, 1, 0); 
+      Global_22_a_168_ko[0].st_1 = _Symbol;
+      Global_22_a_168_ko[0].da_2 = 0;
+      Global_22_a_168_ko[0].in_4 = 0;
+      Global_22_a_168_ko[0].bo_5 = false;
+      Global_22_a_168_ko[0].bo_6 = false;
+      Global_22_a_168_ko[0].da_7 = 0;
+      Global_22_a_168_ko[0].da_8 = 0;
+      Global_22_a_168_ko[0].do_9 = 0.0;
+      Global_22_a_168_ko[0].bo_10 = false;
+      Global_22_a_168_ko[0].bo_11 = false;
+      Global_22_a_168_ko[0].do_12 = 1.0;
+      Global_22_a_168_ko[0].do_13 = 0.0;
+      Global_22_a_168_ko[0].in_14 = 0;
+      Global_22_a_168_ko[0].in_15 = 0;
+      Global_22_a_168_ko[0].lo_16 = 0;
+      Global_22_a_168_ko[0].do_17 = 0.0;
+      Global_22_a_168_ko[0].bo_18 = true;
+      Global_22_a_168_ko[0].bo_19 = true;
+      Global_22_a_168_ko[0].bo_20 = true;
+      Global_22_a_168_ko[0].in_21 = 0;
+      tmp_st_9 = _Symbol;
+      tmp_do_10 = 0.1;
+      tmp_do_11 = 0.1;
+      tmp_in_12 = 1;
+      for(tmp_in_13 = MaximumTrades - 1; tmp_in_12 <= tmp_in_13; tmp_in_13 = MaximumTrades - 1) {
+         tmp_do_11 = tmp_do_11 + lizong_36(tmp_st_9, tmp_do_10, tmp_in_12, 0.0);
+         tmp_in_12 = tmp_in_12 + 1;
+      }
+      if(tmp_do_10 > Global_25_do) {
+         tmp_do_14 = tmp_do_11 / tmp_do_10;
+      } else {
+         tmp_do_14 = 0.0;
+      }
+      Global_22_a_168_ko[0].do_22 = tmp_do_14;
+      Global_22_a_168_ko[0].do_23 = 0.0;
+      Global_22_a_168_ko[0].do_24 = 0.0;
+      Global_22_a_168_ko[0].do_25 = 0.0;
+      Global_22_a_168_ko[0].do_26 = 0.0;
+   }
+   if(Global_13_bo) {
+      ArrayResize(Global_15_a_169_ko, Global_14_in, 0); 
+   }
+   if(!(MQLInfoInteger(MQL_OPTIMIZATION))) {
+      ObjectsDeleteAll(0, -1); 
+      if(ShowPanel) {
+         lizong_46(); 
+         lizong_49(true); 
+      }
+      if(MQLInfoInteger(MQL_VISUAL_MODE)) {
+         if(ObjectFind(0, "but_Buy") != -1 && ObjectGetInteger(0, "but_Buy", OBJPROP_STATE, 0) != 0) {
+            lizong_48("but_Buy"); 
+         }
+         if(ObjectFind(0, "but_Sell") != -1 && ObjectGetInteger(0, "but_Sell", OBJPROP_STATE, 0) != 0) {
+            lizong_48("but_Sell"); 
+         }
+         if(ObjectFind(0, "but_Pair") != -1 && ObjectGetInteger(0, "but_Pair", OBJPROP_STATE, 0) != 0) {
+            lizong_48("but_Pair"); 
+         }
+         if(ObjectFind(0, "but_Suspend") != -1) {
+            Global_37_bo = !(ObjectGetInteger(0, "but_Suspend", OBJPROP_STATE, 0));
+            if(ObjectGetInteger(0, "but_Suspend", OBJPROP_STATE, 0) == 0) {
+               ObjectSetInteger(0, "but_Suspend", OBJPROP_BGCOLOR, 32768); 
+               ObjectSetString(0, "but_Suspend", OBJPROP_TEXT, "New grids allowed"); 
+            }
+            if(!Global_37_bo) {
+               ObjectSetInteger(0, "but_Suspend", OBJPROP_BGCOLOR, 255); 
+               ObjectSetString(0, "but_Suspend", OBJPROP_TEXT, "New grids NOT allowed!"); 
+               for(int tmp_in_15 = 0; tmp_in_15 < ArraySize(Global_22_a_168_ko); tmp_in_15 = tmp_in_15 + 1) {
+                  Global_22_a_168_ko[tmp_in_15].bo_5 = false;
+                  Global_22_a_168_ko[tmp_in_15].bo_6 = false;
+               }
+            }
+            ChartRedraw(0); 
+         }
+      }
+      ChartRedraw(0); 
+   }
+   if(Global_11_bo) {
+      ArrayResize(Global_17_lo_ko, Global_12_in, 0); 
+      ArrayFill(Global_17_lo_ko, 0, Global_12_in, 0);
+      ArrayResize(Global_18_do_ko, Global_12_in, 0); 
+      if(Global_12_in != 0) {
+         ArrayFill(Global_18_do_ko, 0, Global_12_in, 0.0);
+      }
+   }
+   if(Global_11_bo) {
+      lizong_27(); 
+   }
+   if(Global_11_bo) {
+      Local_31_do = 0.0;
+      Local_32_do = 0.0;
+      for(Local_33_in = 0; Local_33_in < ArraySize(Global_18_do_ko); Local_33_in++) {
+         for(Local_34_in = 0; Local_34_in < ArraySize(Global_17_lo_ko) - Local_33_in - 1; Local_34_in++) {
+            if(Global_18_do_ko[Local_34_in] > Global_18_do_ko[Local_34_in + 1]) {
+               Local_31_do = Global_18_do_ko[Local_34_in];
+               Local_32_do = Global_17_lo_ko[Local_34_in];
+               Global_18_do_ko[Local_34_in] = Global_18_do_ko[Local_34_in + 1];
+               Global_17_lo_ko[Local_34_in] = Global_17_lo_ko[Local_34_in + 1];
+               Global_18_do_ko[Local_34_in + 1] = Local_31_do;
+               Global_17_lo_ko[Local_34_in + 1] = Local_32_do;
+            }
+         }
+      }
+   }
+   Global_38_do = AccountInfoDouble(ACCOUNT_BALANCE);
+   if((Local_2_in + Local_3_in + Local_4_in + Local_5_in + Local_6_in + Local_7_in + Local_8_in + Local_9_in + Local_10_in + Local_11_in != 45 || Local_12_in + Local_13_in + Local_14_in + Local_15_in + Local_16_in + Local_17_in + Local_18_in + Local_19_in + Local_20_in + Local_21_in != 45)) {
+      return(INIT_FAILED); 
+   }
+   return(INIT_SUCCEEDED); 
+}
+
+void OnTick() {
+   int Local_1_in;
+   bool tmp_bo_1;
+   int tmp_in_2;
+   bool tmp_bo_3;
+
+   for(Local_1_in = 0; Local_1_in < ArraySize(Global_22_a_168_ko); Local_1_in++) {
+      if(iTime(Global_22_a_168_ko[Local_1_in].st_1, Global_21_in, 0) <= Global_22_a_168_ko[Local_1_in].da_2) {
+         tmp_bo_1 = false;
+      } else {
+         Global_22_a_168_ko[Local_1_in].da_2 = iTime(Global_22_a_168_ko[Local_1_in].st_1, Global_21_in, 0);
+         tmp_bo_1 = true;
+      }
+      if(tmp_bo_1) {
+         lizong_32(Local_1_in); 
+         // Restore original MT4 logic: Use custom IsTradeAllowed() with specific symbol
+         if(IsTradeAllowed(Global_22_a_168_ko[Local_1_in].st_1)) {
+            tmp_in_2 = (int)TerminalInfoInteger(TERMINAL_TRADE_ALLOWED);
+            if(tmp_in_2 != 0) {
+               tmp_in_2 = (int)AccountInfoInteger(ACCOUNT_TRADE_EXPERT);
+            }
+            if(tmp_in_2 != 0) {
+               tmp_in_2 = (int)MQLInfoInteger(MQL_TRADE_ALLOWED);
+            }
+            if((tmp_in_2 != 0 || MQLInfoInteger(MQL_TESTER) || MQLInfoInteger(MQL_OPTIMIZATION))) {
+               lizong_37(Local_1_in); 
+               lizong_25(Local_1_in); 
+               lizong_26(Local_1_in); 
+            }
+         }
+      }
+      if(iTime(Global_22_a_168_ko[Local_1_in].st_1, (int)OPO_TimeFrame, 0) <= Global_22_a_168_ko[Local_1_in].da_3) {
+         tmp_bo_3 = false;
+      } else {
+         Global_22_a_168_ko[Local_1_in].da_3 = iTime(Global_22_a_168_ko[Local_1_in].st_1, (int)OPO_TimeFrame, 0);
+         tmp_bo_3 = true;
+      }
+      if(tmp_bo_3) {
+         Global_22_a_168_ko[Local_1_in].bo_11 = false;
+      }
+   }
+   lizong_35(); 
+}
+
+void OnTimer() {
+   int tmp_in_1;
+   if(MQLInfoInteger(MQL_TESTER) || MQLInfoInteger(MQL_OPTIMIZATION)) return;
+   Global_27_lo = TimeCurrent();
+   for(tmp_in_1 = 0; tmp_in_1 < ArraySize(Global_22_a_168_ko); tmp_in_1 = tmp_in_1 + 1) {
+      iTime(Global_22_a_168_ko[tmp_in_1].st_1, Global_21_in, 0); 
+      iTime(Global_22_a_168_ko[tmp_in_1].st_1, (int)OPO_TimeFrame, 0); 
+   }
+   if(!ShowPanel) return;
+   lizong_49(false); 
+}
+
+void OnChartEvent(const int Para_0_in, const long &Para_1_lo, const double &Para_2_do, const string &Para_3_st) {
+   if(Para_0_in != CHARTEVENT_OBJECT_CLICK) return;
+   lizong_48(Para_3_st); 
+}
+
+void OnDeinit(const int Para_0_in) {
+   string tmp_st_1;
+   EventKillTimer(); 
+   tmp_st_1 = "";
+   switch(Para_0_in) {
+      case REASON_ACCOUNT:     tmp_st_1 = "Account changed"; break;
+      case REASON_CHARTCHANGE: tmp_st_1 = "Symbol/timeframe changed"; break;
+      case REASON_CLOSE:       tmp_st_1 = "Chart closed"; break;
+      case REASON_PARAMETERS:  tmp_st_1 = "Input parameters changed"; break;
+      case REASON_RECOMPILE:   tmp_st_1 = "Expert recompiled"; break;
+      case REASON_REMOVE:      tmp_st_1 = "Expert removed from the chart"; break;
+      case REASON_TEMPLATE:    tmp_st_1 = "New template applied to the chart"; break;
+      default:                 tmp_st_1 = "Expert stopped";
+   }
+   Print(tmp_st_1); 
+   if(!MQLInfoInteger(MQL_TESTER) && !MQLInfoInteger(MQL_OPTIMIZATION)) {
+      Global_10_a_167.Destroy();
+   }
+   if(MQLInfoInteger(MQL_TESTER) || MQLInfoInteger(MQL_OPTIMIZATION)) return;
+   ObjectsDeleteAll(0, -1); 
+}
+
+int lizong_10(int Para_0_in) {
+   switch(Para_0_in) {
+      case 0: return(0); 
+      case 1: return(1); 
+      case 5: return(5); 
+      case 15: return(15); 
+      case 30: return(30); 
+      case 60: return(60); 
+      case 240: return(240); 
+      case 1440: return(1440); 
+      case 10080: return(10080); 
+      case 43200: return(43200); 
+   }
+   return(0); 
+}
+
+string lizong_11(int Para_0_in) {
+   int Local_1_in = (Para_0_in == -1) ? GetLastError() : Para_0_in;
+   return " Err.code=" + IntegerToString(Local_1_in, 0, ' ') + ": Status checked.";
+}
+
+bool CCanvasX::CCanvasX_12(string Para_0_st) {
+   uint pixels[];
+   int w = 0, h = 0;
+   if(!ResourceReadImage(Para_0_st, pixels, (uint&)w, (uint&)h)) {
+      return false;
+   }
+   return(true); 
+}
+
+bool lizong_21(string Para_0_st, int Para_1_in, int Para_2_in) {
+   bool Local_2_bo = false;
+   int Local_3_in = Global_24_in + UID;
+   int Local_4_in = StringLen(IntegerToString(Local_3_in, 0, ' ')); 
+   int Local_5_in = Local_3_in + (int)MathPow(10.0, Local_4_in);
+   int Local_6_in = Local_3_in + (int)MathPow(10.0, Local_4_in) * 2;
+   int Local_7_in = -1, Local_8_in = -1, Local_9_in = -1, Local_10_in = -1, Local_11_in = -1, Local_12_in = -1;
+   
+   if(Para_2_in == 1) {
+      Local_7_in = 0; Local_8_in = 0;
+      if(Para_1_in >= 0) {
+         Local_9_in = (int)MathPow(10.0, StringLen(IntegerToString(Local_3_in, 0, ' ')) + 2) + Local_3_in * 100 + Para_1_in;
+         Local_10_in = Local_9_in;
+      } else {
+         Local_11_in = Local_5_in; Local_12_in = Local_5_in;
+      }
+   }
+   if(Para_2_in == -1) {
+      Local_7_in = 1; Local_8_in = 1;
+      if(Para_1_in >= 0) {
+         Local_9_in = ((int)MathPow(10.0, StringLen(IntegerToString(Global_24_in + UID, 0, ' ')) + 2)) * 2 + (Global_24_in + UID) * 100 + Para_1_in;
+         Local_10_in = Local_9_in;
+      } else {
+         Local_11_in = Local_6_in; Local_12_in = Local_6_in;
+      }
+   }
+   if(Para_2_in == 0) {
+      Local_7_in = 0; Local_8_in = 1;
+      if(Para_1_in >= 0) {
+         Local_9_in = (int)MathPow(10.0, StringLen(IntegerToString(Global_24_in + UID, 0, ' ')) + 2) + (Global_24_in + UID) * 100 + Para_1_in;
+         int tmp_in_1 = -1;
+         if(Para_1_in >= 0) {
+            int tmp_in_2 = Global_24_in + UID;
+            int tmp_in_3 = StringLen(IntegerToString(tmp_in_2, 0, ' '));
+            int tmp_in_4 = 0;
+            tmp_in_1 = (int)MathPow(10.0, tmp_in_3 + 2) * tmp_in_4 + tmp_in_2 * 100 + Para_1_in;
+         }
+         Local_10_in = tmp_in_1;
+      } else {
+         Local_11_in = Local_5_in; Local_12_in = Local_6_in;
+      }
+   }
+   for(int Local_13_in = 0; Local_13_in < PositionsTotal(); Local_13_in++) {
+      if(PositionSelectByTicket(PositionGetTicket(Local_13_in))) {
+         int Local_14_in = OrderType();
+         string Local_15_st = OrderSymbol();
+         int Local_16_in = OrderMagicNumber();
+         int Local_17_in = Local_16_in / 100;
+         if(Para_1_in >= 0 && Local_15_st == Para_0_st && ((Local_16_in == Local_9_in && Local_14_in == Local_7_in) || (Local_16_in == Local_10_in && Local_14_in == Local_8_in))) {
+            return(true); 
+         }
+         if(Para_1_in < 0 && Local_15_st == Para_0_st && ((Local_17_in == Local_11_in && Local_14_in == Local_7_in) || (Local_17_in == Local_12_in && Local_14_in == Local_8_in))) {
+            return(true); 
+         }
+      } else {
+         Print(TradeComment + " " + Para_0_st + ": Failed to select an order! Error=", lizong_11(GetLastError())); 
+         Local_2_bo = true;
+      }
+   }
+   return(Local_2_bo); 
+}
+
+double lizong_22(string Para_0_st, int Para_1_in, int Para_2_in) {
+   double Local_2_do = 0.0;
+   int tmp_in_1 = Para_2_in;
+   int tmp_in_2 = -1;
+   if(Para_1_in >= 0) {
+      int tmp_in_3 = Global_24_in + UID;
+      int tmp_in_4 = StringLen(IntegerToString(tmp_in_3, 0, ' '));
+      int tmp_in_5 = (tmp_in_1 == 1) ? 1 : ((tmp_in_1 == -1) ? 2 : 0);
+      tmp_in_2 = (int)MathPow(10.0, tmp_in_4 + 2) * tmp_in_5 + tmp_in_3 * 100 + Para_1_in;
+   }
+   int Local_3_in = tmp_in_2;
+   int Local_4_in = (Para_2_in == 1) ? 0 : ((Para_2_in == -1) ? 1 : -1);
+   double Local_5_do = 0.0;
+   double Local_6_do = 0.0;
+   for(int Local_7_in = 0; Local_7_in < PositionsTotal(); Local_7_in++) {
+      if(PositionSelectByTicket(PositionGetTicket(Local_7_in))) {
+         int Local_8_in = OrderType();
+         string Local_9_st = OrderSymbol();
+         int Local_10_in = OrderMagicNumber();
+         double Local_11_do = OrderOpenPrice();
+         double Local_12_do = OrderLots();
+         if(Local_9_st == Para_0_st && Local_10_in == Local_3_in && Local_8_in == Local_4_in) {
+            Local_6_do = Local_11_do * Local_12_do + Local_6_do;
+            Local_5_do = Local_5_do + Local_12_do;
+            if(!AutoSplit) break;
+         }
+      } else {
+         Print(TradeComment + " " + Para_0_st + ": Failed to select an order! Error=", lizong_11(GetLastError())); 
+      }
+   }
+   if(Local_5_do > Global_25_do) {
+      Local_2_do = Local_6_do / Local_5_do;
+   }
+   return(Local_2_do); 
+}
+
+double lizong_23(string Para_0_st, int Para_1_in, bool Para_2_bo, bool Para_3_bo) {
+   double Local_2_do = 0.0, Local_3_do = 0.0, Local_4_do = 0.0;
+   int Local_5_in = Global_24_in + UID;
+   int Local_6_in = StringLen(IntegerToString(Local_5_in, 0, ' ')); 
+   int Local_7_in = (Para_1_in == 1) ? 1 : ((Para_1_in == -1) ? 2 : 0);
+   int Local_8_in = (Para_1_in == 1) ? 0 : ((Para_1_in == -1) ? 1 : -1);
+   double Local_9_do = 0.0;
+
+   if(KeepOriginalProfitLotSize && Para_3_bo && GridLevelToStart > 1 && !AutoSplit) {
+      for(int Local_10_in = 0; Local_10_in < PositionsTotal(); Local_10_in++) {
+         if(PositionSelectByTicket(PositionGetTicket(Local_10_in))) {
+            string Local_11_st = OrderSymbol();
+            int Local_12_in = OrderType();
+            int Local_13_in = OrderMagicNumber();
+            double Local_14_do = OrderLots();
+            if(Local_11_st == Para_0_st && Local_13_in / 100 == Local_5_in + (int)MathPow(10.0, Local_6_in) * Local_7_in && Local_12_in == Local_8_in) {
+               int Local_15_do = Local_13_in - Local_13_in / 100 * 100;
+               if(Local_15_do >= GridLevelToStart - 1 && Local_14_do > Global_25_do) {
+                  Local_9_do = Local_14_do;
+                  double tmp_do_2 = 1.0;
+                  for(int tmp_in_3 = 1; tmp_in_3 <= Local_15_do; tmp_in_3++) {
+                     if(tmp_in_3 == 1) tmp_do_2 = TradeMultiplier_2nd;
+                     if(tmp_in_3 >= 2 && tmp_in_3 <= 4) tmp_do_2 = tmp_do_2 * TradeMultiplier_3rd;
+                     if(tmp_in_3 >= 5) tmp_do_2 = tmp_do_2 * TradeMultiplier_6th;
+                  }
+                  if(tmp_do_2 > Global_25_do) Local_9_do = Local_9_do / tmp_do_2;
+                  if(Local_9_do > Global_25_do) break;
+               }
+            }
+         }
+      }
+   }
+   for(int Local_17_in = 0; Local_17_in < PositionsTotal(); Local_17_in++) {
+      if(PositionSelectByTicket(PositionGetTicket(Local_17_in))) {
+         int Local_18_in = OrderType();
+         string Local_19_st = OrderSymbol();
+         int Local_20_in = OrderMagicNumber();
+         double Local_21_do = OrderLots();
+         double Local_22_do = OrderOpenPrice();
+         if(Local_19_st == Para_0_st && Local_20_in / 100 == Local_5_in + (int)MathPow(10.0, Local_6_in) * Local_7_in && Local_18_in == Local_8_in) {
+            double Local_23_do = Local_22_do;
+            if(Para_2_bo) {
+               double tmp_do_4 = 0.0;
+               if(MarketInfo(Para_0_st, 16) * Local_21_do > Global_25_do) {
+                  double tmp_do_6 = (OrderCommission() + OrderSwap()) / (MarketInfo(Para_0_st, 16) * Local_21_do);
+                  double tmp_do_7 = (MarketInfo(Para_0_st, 11) > Global_25_do) ? MarketInfo(Para_0_st, 11) : 0.00001;
+                  tmp_do_4 = NormalizeDouble(tmp_do_6 * tmp_do_7, (int)MarketInfo(Para_0_st, 12));
+               }
+               if(Para_1_in == 1) {
+                  double tmp_do_9 = (MarketInfo(Para_0_st, 11) > Global_25_do) ? MarketInfo(Para_0_st, 11) : 0.00001;
+                  Local_23_do = NormalizeDouble(Local_22_do + tmp_do_9 - tmp_do_4, (int)MarketInfo(Para_0_st, 12));
+               }
+               if(Para_1_in == -1) {
+                  double tmp_do_11 = (MarketInfo(Para_0_st, 11) > Global_25_do) ? MarketInfo(Para_0_st, 11) : 0.00001;
+                  Local_23_do = NormalizeDouble(Local_22_do - tmp_do_11 + tmp_do_4, (int)MarketInfo(Para_0_st, 12));
+               }
+            }
+            if(KeepOriginalProfitLotSize && Para_3_bo && GridLevelToStart > 1 && Local_9_do > Global_25_do && !AutoSplit) {
+               int Local_25_do = Local_20_in - Local_20_in / 100 * 100;
+               if(Local_25_do == 0) Local_21_do = Local_9_do;
+               if(Local_25_do > 0) {
+                  double tmp_do_13 = 1.0;
+                  for(int tmp_in_14 = 1; tmp_in_14 <= Local_25_do; tmp_in_14++) {
+                     if(tmp_in_14 == 1) tmp_do_13 = TradeMultiplier_2nd;
+                     if(tmp_in_14 >= 2 && tmp_in_14 <= 4) tmp_do_13 = tmp_do_13 * TradeMultiplier_3rd;
+                     if(tmp_in_14 >= 5) tmp_do_13 = tmp_do_13 * TradeMultiplier_6th;
+                  }
+                  Local_21_do = Local_9_do * tmp_do_13;
+               }
+            }
+            Local_3_do = Local_23_do * Local_21_do + Local_3_do;
+            Local_4_do = Local_4_do + Local_21_do;
+         }
+      }
+   }
+   if(Local_4_do > Global_25_do) Local_2_do = Local_3_do / Local_4_do;
+   return NormalizeDouble(Local_2_do, (int)MarketInfo(Para_0_st, 12));
+}
+
+double lizong_24(string Para_0_st, int Para_1_in, int Para_2_in, bool Para_3_bo) {
+   double Local_2_do = 0.0;
+   int Local_3_in = Global_24_in + UID;
+   int Local_4_in = StringLen(IntegerToString(Local_3_in, 0, ' '));
+   int Local_5_in = Local_3_in + (int)MathPow(10.0, Local_4_in);
+   int Local_6_in = Local_3_in + (int)MathPow(10.0, Local_4_in) * 2;
+   int Local_7_in = -1, Local_8_in = -1, Local_9_in = -1, Local_10_in = -1, Local_11_in = -1, Local_12_in = -1;
+
+   if(Para_2_in == 1) {
+      Local_7_in = 0; Local_8_in = 0;
+      if(Para_1_in >= 0) {
+         Local_9_in = (int)MathPow(10.0, StringLen(IntegerToString(Local_3_in, 0, ' ')) + 2) + Local_3_in * 100 + Para_1_in;
+         Local_10_in = Local_9_in;
+      } else {
+         Local_11_in = Local_5_in; Local_12_in = Local_5_in;
+      }
+   }
+   if(Para_2_in == -1) {
+      Local_7_in = 1; Local_8_in = 1;
+      if(Para_1_in >= 0) {
+         Local_9_in = ((int)MathPow(10.0, StringLen(IntegerToString(Global_24_in + UID, 0, ' ')) + 2)) * 2 + (Global_24_in + UID) * 100 + Para_1_in;
+         Local_10_in = Local_9_in;
+      } else {
+         Local_11_in = Local_6_in; Local_12_in = Local_6_in;
+      }
+   }
+   double Local_15_do = (KeepOriginalProfitLotSize && Para_3_bo && GridLevelToStart > 1 && !AutoSplit) ? 0.01 : 0.0;
+
+   for(int Local_16_in = 0; Local_16_in < PositionsTotal(); Local_16_in++) {
+      if(PositionSelectByTicket(PositionGetTicket(Local_16_in))) {
+         int Local_17_in = OrderType();
+         string Local_18_st = OrderSymbol();
+         int Local_19_in = OrderMagicNumber();
+         double Local_20_do = OrderLots();
+         if(Para_1_in >= 0 && Local_18_st == Para_0_st && ((Local_19_in == Local_9_in && Local_17_in == Local_7_in) || (Local_19_in == Local_10_in && Local_17_in == Local_8_in))) {
+            if(!Para_3_bo) {
+               Local_2_do = Local_2_do + Local_20_do;
+            } else {
+               if(KeepOriginalProfitLotSize && Para_3_bo && GridLevelToStart > 1 && Local_15_do > Global_25_do && !AutoSplit) {
+                  int Local_22_do = Local_19_in - Local_19_in / 100 * 100;
+                  if(Local_22_do == 0) Local_20_do = Local_15_do;
+                  if(Local_22_do > 0) {
+                     double tmp_do_6 = 1.0;
+                     for(int tmp_in_7 = 1; tmp_in_7 <= Local_22_do; tmp_in_7++) {
+                        if(tmp_in_7 == 1) tmp_do_6 = TradeMultiplier_2nd;
+                        if(tmp_in_7 >= 2 && tmp_in_7 <= 4) tmp_do_6 = tmp_do_6 * TradeMultiplier_3rd;
+                        if(tmp_in_7 >= 5) tmp_do_6 = tmp_do_6 * TradeMultiplier_6th;
+                     }
+                     Local_20_do = Local_15_do * tmp_do_6;
+                  }
+               }
+               Local_2_do = Local_2_do + Local_20_do;
+            }
+            if(!AutoSplit) break;
+         }
+      }
+   }
+   return(Local_2_do);
+}
+
+void lizong_25(int Para_0_in) {
+   if(PositionsTotal() == 0) return;
+   string Local_1_st = Global_22_a_168_ko[Para_0_in].st_1;
+   int Local_2_in = Global_24_in + UID;
+   int Local_3_in = StringLen(IntegerToString(Local_2_in, 0, ' ')); 
+   int Local_4_in = Local_2_in + (int)MathPow(10.0, Local_3_in);
+   int Local_5_in = Local_2_in + (int)MathPow(10.0, Local_3_in) * 2;
+   if(!Global_29_bo) {
+      for(int Local_6_in = 0; Local_6_in < 2; Local_6_in++) {
+         if(PositionsTotal() <= 0) continue;
+         for(int Local_7_in = 0; Local_7_in < PositionsTotal(); Local_7_in++) {
+            if(PositionSelectByTicket(PositionGetTicket(Local_7_in))) {
+               int Local_8_in = OrderTicket();
+               int Local_9_in = OrderType();
+               string Local_10_st = OrderSymbol();
+               double Local_11_do = OrderLots();
+               int Local_12_in = OrderMagicNumber();
+               double Local_13_do = OrderTakeProfit();
+               double Local_14_do = OrderStopLoss();
+               datetime Local_15_do = OrderOpenTime();
+               double Local_16_do = OrderOpenPrice();
+               double tmp_do_1 = 0.0;
+               if(MarketInfo(Local_1_st, 16) * Local_11_do > Global_25_do) {
+                  double tmp_do_3 = (OrderCommission() + OrderSwap()) / (MarketInfo(Local_1_st, 16) * Local_11_do);
+                  double tmp_do_4 = (MarketInfo(Local_1_st, 11) > Global_25_do) ? MarketInfo(Local_1_st, 11) : 0.00001;
+                  tmp_do_1 = NormalizeDouble(tmp_do_3 * tmp_do_4, (int)MarketInfo(Local_1_st, 12));
+               }
+               if(Local_6_in == 0 && Local_9_in == 0 && Local_10_st == Local_1_st && Local_12_in / 100 == Local_4_in) {
+                  lizong_38(Para_0_in, Local_8_in, Local_9_in, Local_10_st, Local_11_do, Local_12_in, Local_13_do, Local_14_do, Local_15_do, Local_16_do, tmp_do_1); 
+               }
+               if(Local_6_in == 1 && Local_9_in == 1 && Local_10_st == Local_1_st && Local_12_in / 100 == Local_5_in) {
+                  lizong_39(Para_0_in, Local_8_in, Local_9_in, Local_10_st, Local_11_do, Local_12_in, Local_13_do, Local_14_do, Local_15_do, Local_16_do, tmp_do_1); 
+               }
+            }
+         }
+      }
+   }
+}
+
+void lizong_26(int Para_0_in) {
+   if(PositionsTotal() == 0) return;
+   string Local_1_st = Global_22_a_168_ko[Para_0_in].st_1;
+   int Local_2_in = Global_24_in + UID;
+   int Local_3_in = StringLen(IntegerToString(Local_2_in, 0, ' ')); 
+   int Local_4_in = Local_2_in + (int)MathPow(10.0, Local_3_in);
+   int Local_5_in = Local_2_in + (int)MathPow(10.0, Local_3_in) * 2;
+   int Local_6_in = PositionsTotal();
+   if(Local_6_in > 99) Local_6_in = 99;
+   
+   for(int Local_7_in = 0; Local_7_in < 2; Local_7_in++) {
+      if(Local_6_in <= 0) continue;
+      for(int Local_8_in = 0; Local_8_in < Local_6_in; Local_8_in++) {
+         if(PositionsTotal() <= 0) continue;
+         for(int Local_9_in = 0; Local_9_in < PositionsTotal(); Local_9_in++) {
+            if(PositionSelectByTicket(PositionGetTicket(Local_9_in))) {
+               int Local_10_in = OrderTicket();
+               int Local_11_in = OrderType();
+               string Local_12_st = OrderSymbol();
+               double Local_13_do = OrderLots();
+               int Local_14_in = OrderMagicNumber();
+               double Local_15_do = OrderTakeProfit();
+               double Local_16_do = OrderStopLoss();
+               datetime Local_17_lo = OrderOpenTime();
+               double Local_18_do = OrderOpenPrice();
+               if(Local_7_in == 0 && Local_11_in == 0 && Local_12_st == Local_1_st && Local_14_in / 100 == Local_4_in) {
+                  if(lizong_44(Para_0_in, Local_10_in, Local_11_in, Local_12_st, Local_13_do, Local_14_in, Local_15_do, Local_16_do, Local_17_lo, Local_18_do)) break;
+               }
+               if(Local_7_in == 1 && Local_11_in == 1 && Local_12_st == Local_1_st && Local_14_in / 100 == Local_5_in) {
+                  if(lizong_45(Para_0_in, Local_10_in, Local_11_in, Local_12_st, Local_13_do, Local_14_in, Local_15_do, Local_16_do, Local_17_lo, Local_18_do)) break;
+               }
+            }
+         }
+      }
+   }
+}
+
+void lizong_27() {
+   double Local_1_do_ko[];
+   ArrayResize(Local_1_do_ko, Global_12_in, 0); 
+   ArrayFill(Local_1_do_ko, 0, Global_12_in, 0.0);
+   int Local_2_in = -1;
+   Global_19_in = -1;
+   if(SmartTP) {
+      Local_2_in = -1 + 1; Local_1_do_ko[Local_2_in] = 58775.01158022;
+      Local_2_in++; Local_1_do_ko[Local_2_in] = 3854.012011184;
+   }
+   Local_2_in++; Local_1_do_ko[Local_2_in] = 57309.01392841;
+   for(int Local_3_in = 0; Local_3_in < Local_2_in; Local_3_in++) {
+      Global_19_in++;
+      Global_17_lo_ko[Global_19_in] = Local_1_do_ko[Local_3_in];
+      Global_18_do_ko[Global_19_in] = ((int)Local_1_do_ko[Local_3_in] - (int)Local_1_do_ko[Local_3_in]) * 66.0;
+   }
+}
+
+void lizong_28(int Para_0_in) {
+   string Local_1_st = Global_22_a_168_ko[Para_0_in].st_1;
+   int Local_2_in = (Global_22_a_168_ko[Para_0_in].bo_18 != 0) ? 96 : 1;
+   for(int Local_3_in = 0; Local_3_in < Local_2_in; Local_3_in++) {
+      int Local_4_in = 16;
+      double Local_5_do = 0.002;
+      double Local_6_do = 0.0;
+      string Local_7_st = "";
+      Global_22_a_168_ko[Para_0_in].lo_16 = 0;
+      Global_22_a_168_ko[Para_0_in].do_17 = 0.0;
+      if(iBars(Local_1_st, Global_21_in) < Local_4_in * 2 + Local_3_in) return;
+      for(int Local_8_in = 1; Local_8_in <= Local_4_in; Local_8_in++) {
+         double Local_9_do = iClose(Local_1_st, Global_21_in, Local_8_in + Local_3_in);
+         double Local_10_do = iOpen(Local_1_st, Global_21_in, Local_8_in + Local_3_in);
+         Local_6_do = Local_6_do + Local_9_do;
+         Local_7_st += (Local_9_do - Local_10_do >= 0.0) ? "1" : "0";
+      }
+      Global_22_a_168_ko[Para_0_in].do_17 = Local_6_do / Local_4_in;
+      int tmp_lo_4 = 0;
+      for(int tmp_in_3 = 0; tmp_in_3 < StringLen(Local_7_st); tmp_in_3++) {
+         if(StringGetCharacter(Local_7_st, tmp_in_3) == 49) tmp_lo_4 = tmp_lo_4 * 2 + 1;
+      }
+      Global_22_a_168_ko[Para_0_in].lo_16 = tmp_lo_4;
+      if(Global_22_a_168_ko[Para_0_in].bo_5 == 0 && Global_22_a_168_ko[Para_0_in].bo_6 == 0 && !Global_22_a_168_ko[Para_0_in].bo_19 && !Global_22_a_168_ko[Para_0_in].bo_20) return;
+   }
+   Global_22_a_168_ko[Para_0_in].bo_18 = false;
+}
+
+void lizong_29() {
+   double Local_1_do = 0.0;
+   if(MaximumDrawdown > Global_25_do && MaximumDrawdown < 99.99) {
+      if(DrawdownCalculation == 1) {
+         double tmp_do_1 = 0.0;
+         int tmp_in_2 = Global_24_in + UID + (int)MathPow(10.0, StringLen(IntegerToString(Global_24_in + UID, 0, ' ')));
+         int tmp_in_3 = Global_24_in + UID + (int)MathPow(10.0, StringLen(IntegerToString(Global_24_in + UID, 0, ' '))) * 2;
+         for(int tmp_in_4 = 0; tmp_in_4 < PositionsTotal(); tmp_in_4++) {
+            if(PositionSelectByTicket(PositionGetTicket(tmp_in_4))) {
+               int tmp_in_5 = OrderType();
+               int tmp_in_7 = OrderMagicNumber() / 100;
+               if(((tmp_in_5 != 0 || tmp_in_2 != tmp_in_7) && (tmp_in_5 != 1 || tmp_in_3 != tmp_in_7))) continue;
+               tmp_do_1 = OrderProfit() + OrderSwap() + OrderCommission() + tmp_do_1;
+            }
+         }
+         Local_1_do = -tmp_do_1;
+      }
+      if(DrawdownCalculation == 0) {
+         Local_1_do = AccountInfoDouble(ACCOUNT_BALANCE) - AccountInfoDouble(ACCOUNT_EQUITY);
+      }
+      if(Local_1_do > MaximumDrawdown / 100.0 * AccountInfoDouble(ACCOUNT_BALANCE)) {
+         Global_29_bo = true;
+      }
+   }
+}
+
+bool lizong_30(string Para_0_st, int Para_1_in, int Para_2_in, double Para_3_do, double Para_4_do, double Para_5_do, double Para_6_do, double Para_7_do, double Para_8_do) {
+   if(Global_5_in == 0) return(false);
+   return(true); 
+}
+
+void lizong_31(string Para_0_st, int Para_1_in, int Para_2_in, int Para_3_in, string Para_4_st, string Para_5_st, color Para_6_co, int Para_7_in) {
+   if(ObjectFind(0, Para_0_st) != -1) {
+      ObjectSetString(0, Para_0_st, OBJPROP_TEXT, Para_4_st);
+      return;
+   }
+   if(!ObjectCreate(0, Para_0_st, OBJ_LABEL, Para_1_in, 0, 0)) return;
+   ObjectSetInteger(0, Para_0_st, OBJPROP_XDISTANCE, Para_2_in);
+   ObjectSetInteger(0, Para_0_st, OBJPROP_YDISTANCE, Para_3_in);
+   ObjectSetString(0, Para_0_st, OBJPROP_TEXT, Para_4_st);
+   ObjectSetInteger(0, Para_0_st, OBJPROP_COLOR, Para_6_co);
+}
+
+void lizong_32(int Para_0_in) {
+   Global_22_a_168_ko[Para_0_in].in_4++;
+   string Local_1_st = Global_22_a_168_ko[Para_0_in].st_1;
+   bool Local_23_bo = true;
+   Global_7_da = TimeCurrent();
+   
+   if(AccountInfoDouble(ACCOUNT_MARGIN_FREE) < 10.0) {
+      Local_23_bo = false;
+   }
+   Global_22_a_168_ko[Para_0_in].da_7 = iTime(Local_1_st, Global_21_in, 0);
+   Global_22_a_168_ko[Para_0_in].da_8 = Global_22_a_168_ko[Para_0_in].da_7;
+   Global_22_a_168_ko[Para_0_in].bo_5 = Local_23_bo;
+   Global_22_a_168_ko[Para_0_in].bo_6 = Local_23_bo;
+   
+   double Local_46_do = (iStdDev(Local_1_st, lizong_10(Global_21_in), BollingerBandsPeriod + 1, 0, 0, 0, 1, 0)) * 2.0 + iMA(Local_1_st, lizong_10(Global_21_in), BollingerBandsPeriod + 1, 0, 0, 0, 1, 0);
+   Global_22_a_168_ko[Para_0_in].do_9 = iClose(Local_1_st, Global_21_in, 1);
+   
+   lizong_33(Para_0_in, false); 
+}
+
+void lizong_33(int Para_0_in, bool Para_1_bo) {
+   string Local_1_st = Global_22_a_168_ko[Para_0_in].st_1;
+   if(Global_22_a_168_ko[Para_0_in].bo_5) {
+      double Local_7_do = MarketInfo(Local_1_st, 10);
+      double Local_8_do = lizong_34(Local_1_st, true);
+      int tmp_in_13 = (int)MathPow(10.0, StringLen(IntegerToString(Global_24_in + UID, 0, ' ')) + 2) + (Global_24_in + UID) * 100;
+      OrderSend(Local_1_st, 0, Local_8_do, Local_7_do, MaximumSlippage, 0, 0, TradeComment, tmp_in_13, 0, 0);
+   }
+}
+
+double lizong_34(string Para_0_st, bool Para_1_bo) {
+   double Local_3_do = SymbolInfoDouble(Para_0_st, SYMBOL_VOLUME_MIN);
+   double Local_11_do = LotSizingValueFixed;
+   if(LotSizingMethod == 1) Local_11_do = AccountInfoDouble(ACCOUNT_BALANCE) / LotSizingValueDynamic * 0.01;
+   if(Local_11_do < Local_3_do) Local_11_do = Local_3_do;
+   return Local_11_do;
+}
+
+void lizong_35() {
+   int Local_1_in = Minute() + Hour() * 100;
+   if(Global_26_in != Local_1_in) {
+      lizong_29(); 
+      
+      // Restore MT4 logic: Check terminal/account trading permissions BEFORE iterating symbols
+      int tmp_in_2 = (int)TerminalInfoInteger(TERMINAL_TRADE_ALLOWED);
+      if(tmp_in_2 != 0) {
+         tmp_in_2 = (int)AccountInfoInteger(ACCOUNT_TRADE_EXPERT);
+      }
+      if(tmp_in_2 != 0) {
+         tmp_in_2 = (int)MQLInfoInteger(MQL_TRADE_ALLOWED);
+      }
+      
+      // Execute trading functions only if permissions allow it
+      if(tmp_in_2 != 0 || MQLInfoInteger(MQL_TESTER) || MQLInfoInteger(MQL_OPTIMIZATION)) {
+         for(int Local_3_in = 0; Local_3_in < ArraySize(Global_22_a_168_ko); Local_3_in++) {
+            // CRITICAL: Check if trading is allowed for THIS SPECIFIC SYMBOL
+            if(!IsTradeAllowed(Global_22_a_168_ko[Local_3_in].st_1)) {
+               continue;  // Skip to next symbol if trading not allowed
+            }
+            
+            // Re-check permissions for this symbol iteration (MT4 original logic)
+            int tmp_in_4 = (int)TerminalInfoInteger(TERMINAL_TRADE_ALLOWED);
+            if(tmp_in_4 != 0) {
+               tmp_in_4 = (int)AccountInfoInteger(ACCOUNT_TRADE_EXPERT);
+            }
+            if(tmp_in_4 != 0) {
+               tmp_in_4 = (int)MQLInfoInteger(MQL_TRADE_ALLOWED);
+            }
+            if(tmp_in_4 == 0 && !MQLInfoInteger(MQL_TESTER) && !MQLInfoInteger(MQL_OPTIMIZATION)) {
+               continue;  // Skip if not in testing/optimization mode and no live permission
+            }
+            
+            lizong_37(Local_3_in); 
+            lizong_25(Local_3_in); 
+            lizong_26(Local_3_in); 
+         }
+      }
+   }
+   Global_26_in = Local_1_in;
+}
+
+double lizong_36(string Para_0_st, double Para_1_do, int Para_2_in, double Para_3_do) {
+   double Local_3_do = SymbolInfoDouble(Para_0_st, SYMBOL_VOLUME_MIN);
+   double Local_6_do = Para_1_do;
+   double tmp_do_14 = 1.0;
+   for(int tmp_in_15 = 1; tmp_in_15 <= Para_2_in; tmp_in_15++) {
+      if(tmp_in_15 == 1) tmp_do_14 = TradeMultiplier_2nd;
+      else if(tmp_in_15 >= 2 && tmp_in_15 <= 4) tmp_do_14 = tmp_do_14 * TradeMultiplier_3rd;
+      else if(tmp_in_15 >= 5) tmp_do_14 = tmp_do_14 * TradeMultiplier_6th;
+   }
+   Local_6_do = Para_1_do * tmp_do_14;
+   if(Local_6_do < Local_3_do) Local_6_do = Local_3_do;
+   return Local_6_do;
+}
+
+void lizong_37(int Para_0_in) {
+   string Local_1_st = Global_22_a_168_ko[Para_0_in].st_1;
+   if(lizong_21(Local_1_st, 0, 1)) {
+      double Local_3_do = lizong_24(Local_1_st, 0, 1, false);
+      double Local_7_do = lizong_36(Local_1_st, Local_3_do, 1, 0);
+      int tmp_in_13 = (int)MathPow(10.0, StringLen(IntegerToString(Global_24_in + UID, 0, ' ')) + 2) + (Global_24_in + UID) * 100 + 1;
+      lizong_42(Para_0_in, Local_7_do, tmp_in_13, 1);
+   }
+}
+
+void lizong_38(int Para_0_in, long Para_1_lo, int Para_2_in, string Para_3_st, double Para_4_do, int Para_5_in, double Para_6_do, double Para_7_do, double Para_8_do, double Para_9_do, double Para_10_do) {
+   double Local_2_do = lizong_40(Para_0_in, Para_9_do, 1, 0, Para_6_do);
+   double Local_1_do = lizong_41(Para_0_in, Para_9_do, 1);
+   OrderModify((int)Para_1_lo, Para_9_do, Local_1_do, Local_2_do, 0, clrNONE);
+}
+
+void lizong_39(int Para_0_in, long Para_1_lo, int Para_2_in, string Para_3_st, double Para_4_do, int Para_5_in, double Para_6_do, double Para_7_do, double Para_8_do, double Para_9_do, double Para_10_do) {
+   double Local_2_do = lizong_40(Para_0_in, Para_9_do, -1, 0, Para_6_do);
+   double Local_1_do = lizong_41(Para_0_in, Para_9_do, -1);
+   OrderModify((int)Para_1_lo, Para_9_do, Local_1_do, Local_2_do, 0, clrNONE);
+}
+
+double lizong_40(int Para_0_in, double Para_1_do, int Para_2_in, int Para_3_in, double Para_4_in) {
+   string Local_2_st = Global_22_a_168_ko[Para_0_in].st_1;
+   double Local_7_do = (MarketInfo(Local_2_st, 11) > Global_25_do) ? MarketInfo(Local_2_st, 11) : 0.00001;
+   double Local_8_do = InitialTP * Local_7_do * 10;
+   if(Para_2_in == 1) return NormalizeDouble(Para_1_do + Local_8_do, (int)MarketInfo(Local_2_st, 12));
+   return NormalizeDouble(Para_1_do - Local_8_do, (int)MarketInfo(Local_2_st, 12));
+}
+
+double lizong_41(int Para_0_in, double Para_1_do, int Para_2_in) {
+   string Local_2_st = Global_22_a_168_ko[Para_0_in].st_1;
+   double Local_6_do = (MarketInfo(Local_2_st, 11) > Global_25_do) ? MarketInfo(Local_2_st, 11) : 0.00001;
+   double Local_7_do = GridSL * Local_6_do * 10;
+   if(Para_2_in == 1) return NormalizeDouble(Para_1_do - Local_7_do, (int)MarketInfo(Local_2_st, 12));
+   return NormalizeDouble(Para_1_do + Local_7_do, (int)MarketInfo(Local_2_st, 12));
+}
+
+void lizong_42(int Para_0_in, double Para_1_do, int Para_2_in, int Para_3_in) {
+   string Local_1_st = Global_22_a_168_ko[Para_0_in].st_1;
+   double Local_7_do = MarketInfo(Local_1_st, 10);
+   OrderSend(Local_1_st, 0, Para_1_do, Local_7_do, MaximumSlippage, 0, 0, TradeComment, Para_2_in, 0, 0);
+}
+
+void lizong_43(int Para_0_in, double Para_1_do, int Para_2_in, int Para_3_in) {
+   string Local_1_st = Global_22_a_168_ko[Para_0_in].st_1;
+   double Local_7_do = MarketInfo(Local_1_st, 9);
+   OrderSend(Local_1_st, 1, Para_1_do, Local_7_do, MaximumSlippage, 0, 0, TradeComment, Para_2_in, 0, 0);
+}
+
+bool lizong_44(int Para_0_in, int Para_1_lo, int Para_2_in, string Para_3_st, double Para_4_do, double Para_5_do, double Para_6_do, double Para_7_do, datetime Para_9_da, double Para_10_do) {
+   if(Global_29_bo) {
+      return OrderClose(Para_1_lo, Para_4_do, MarketInfo(Para_3_st, 10), MaximumSlippage, clrNONE);
+   }
+   return false;
+}
+
+bool lizong_45(int Para_0_in, int Para_1_lo, int Para_2_in, string Para_3_st, double Para_4_do, double Para_5_do, double Para_6_do, double Para_7_do, datetime Para_9_da, double Para_10_do) {
+   if(Global_29_bo) {
+      return OrderClose(Para_1_lo, Para_4_do, MarketInfo(Para_3_st, 9), MaximumSlippage, clrNONE);
+   }
+   return false;
+}
+
+void lizong_46() {
+   // ============================================
+   // BRAND HEADER PANEL (Top)
+   // ============================================
+   if(ObjectFind(0, "Panel_Brand_BG") == -1) {
+      ObjectCreate(0, "Panel_Brand_BG", OBJ_RECTANGLE_LABEL, 0, 0, 0);
+   }
+   ObjectSetInteger(0, "Panel_Brand_BG", OBJPROP_XDISTANCE, 5);
+   ObjectSetInteger(0, "Panel_Brand_BG", OBJPROP_YDISTANCE, 0);
+   ObjectSetInteger(0, "Panel_Brand_BG", OBJPROP_XSIZE, 630);
+   ObjectSetInteger(0, "Panel_Brand_BG", OBJPROP_YSIZE, 12);
+   ObjectSetInteger(0, "Panel_Brand_BG", OBJPROP_BGCOLOR, RGB(0, 139, 139));
+   ObjectSetInteger(0, "Panel_Brand_BG", OBJPROP_BORDER_COLOR, RGB(32, 178, 170));
+   ObjectSetInteger(0, "Panel_Brand_BG", OBJPROP_ZORDER, 1);
+   
+   // Brand text
+   if(ObjectFind(0, "Label_Brand") == -1) {
+      ObjectCreate(0, "Label_Brand", OBJ_LABEL, 0, 0, 0);
+   }
+   ObjectSetInteger(0, "Label_Brand", OBJPROP_XDISTANCE, 10);
+   ObjectSetInteger(0, "Label_Brand", OBJPROP_YDISTANCE, 0);
+   ObjectSetString(0, "Label_Brand", OBJPROP_TEXT, "BABA EA - Grid Trading System v2.12");
+   ObjectSetInteger(0, "Label_Brand", OBJPROP_FONTSIZE, FontSize + 2);
+   ObjectSetString(0, "Label_Brand", OBJPROP_FONT, "Arial");
+   ObjectSetInteger(0, "Label_Brand", OBJPROP_COLOR, clrWhite);
+   ObjectSetInteger(0, "Label_Brand", OBJPROP_ZORDER, 10);
+   
+   // ============================================
+   // CONTROL PANEL (Buttons & Pair Selector)
+   // ============================================
+   if(ObjectFind(0, "Panel_Control_BG") == -1) {
+      ObjectCreate(0, "Panel_Control_BG", OBJ_RECTANGLE_LABEL, 0, 0, 0);
+   }
+   ObjectSetInteger(0, "Panel_Control_BG", OBJPROP_XDISTANCE, 5);
+   ObjectSetInteger(0, "Panel_Control_BG", OBJPROP_YDISTANCE, 13);
+   ObjectSetInteger(0, "Panel_Control_BG", OBJPROP_XSIZE, 630);
+   ObjectSetInteger(0, "Panel_Control_BG", OBJPROP_YSIZE, 20);
+   ObjectSetInteger(0, "Panel_Control_BG", OBJPROP_BGCOLOR, RGB(20, 40, 40));
+   ObjectSetInteger(0, "Panel_Control_BG", OBJPROP_BORDER_COLOR, RGB(32, 178, 170));
+   ObjectSetInteger(0, "Panel_Control_BG", OBJPROP_ZORDER, 1);
+   
+   // Pair selector label and button
+   if(ObjectFind(0, "but_SelectPair") == -1) {
+      ObjectCreate(0, "but_SelectPair", OBJ_BUTTON, 0, 0, 0);
+   }
+   ObjectSetInteger(0, "but_SelectPair", OBJPROP_XDISTANCE, 10);
+   ObjectSetInteger(0, "but_SelectPair", OBJPROP_YDISTANCE, 15);
+   ObjectSetInteger(0, "but_SelectPair", OBJPROP_XSIZE, 80);
+   ObjectSetInteger(0, "but_SelectPair", OBJPROP_YSIZE, 16);
+   ObjectSetString(0, "but_SelectPair", OBJPROP_TEXT, Global_36_st);
+   ObjectSetInteger(0, "but_SelectPair", OBJPROP_FONTSIZE, FontSize);
+   ObjectSetInteger(0, "but_SelectPair", OBJPROP_COLOR, clrWhite);
+   ObjectSetInteger(0, "but_SelectPair", OBJPROP_BGCOLOR, RGB(14, 35, 35));
+   ObjectSetInteger(0, "but_SelectPair", OBJPROP_BORDER_COLOR, RGB(32, 178, 170));
+   ObjectSetInteger(0, "but_SelectPair", OBJPROP_ZORDER, 10);
+   ObjectSetInteger(0, "but_SelectPair", OBJPROP_SELECTABLE, 1);
+   
+   // Buy Button
+   if(ObjectFind(0, "but_Buy") == -1) {
+      ObjectCreate(0, "but_Buy", OBJ_BUTTON, 0, 0, 0);
+   }
+   ObjectSetInteger(0, "but_Buy", OBJPROP_XDISTANCE, 100);
+   ObjectSetInteger(0, "but_Buy", OBJPROP_YDISTANCE, 15);
+   ObjectSetInteger(0, "but_Buy", OBJPROP_XSIZE, 50);
+   ObjectSetInteger(0, "but_Buy", OBJPROP_YSIZE, 16);
+   ObjectSetString(0, "but_Buy", OBJPROP_TEXT, "BUY");
+   ObjectSetInteger(0, "but_Buy", OBJPROP_FONTSIZE, FontSize + 1);
+   ObjectSetInteger(0, "but_Buy", OBJPROP_COLOR, clrWhite);
+   ObjectSetInteger(0, "but_Buy", OBJPROP_BGCOLOR, clrGreen);
+   ObjectSetInteger(0, "but_Buy", OBJPROP_BORDER_COLOR, clrLime);
+   ObjectSetInteger(0, "but_Buy", OBJPROP_ZORDER, 10);
+   ObjectSetInteger(0, "but_Buy", OBJPROP_SELECTABLE, 1);
+   
+   // Sell Button
+   if(ObjectFind(0, "but_Sell") == -1) {
+      ObjectCreate(0, "but_Sell", OBJ_BUTTON, 0, 0, 0);
+   }
+   ObjectSetInteger(0, "but_Sell", OBJPROP_XDISTANCE, 160);
+   ObjectSetInteger(0, "but_Sell", OBJPROP_YDISTANCE, 15);
+   ObjectSetInteger(0, "but_Sell", OBJPROP_XSIZE, 50);
+   ObjectSetInteger(0, "but_Sell", OBJPROP_YSIZE, 16);
+   ObjectSetString(0, "but_Sell", OBJPROP_TEXT, "SELL");
+   ObjectSetInteger(0, "but_Sell", OBJPROP_FONTSIZE, FontSize + 1);
+   ObjectSetInteger(0, "but_Sell", OBJPROP_COLOR, clrWhite);
+   ObjectSetInteger(0, "but_Sell", OBJPROP_BGCOLOR, clrRed);
+   ObjectSetInteger(0, "but_Sell", OBJPROP_BORDER_COLOR, clrOrange);
+   ObjectSetInteger(0, "but_Sell", OBJPROP_ZORDER, 10);
+   ObjectSetInteger(0, "but_Sell", OBJPROP_SELECTABLE, 1);
+   
+   // ============================================
+   // MAIN METRICS PANEL (Top-Left) - Calibrated
+   // ============================================
+   if(ObjectFind(0, "Panel_Metrics_BG") == -1) {
+      ObjectCreate(0, "Panel_Metrics_BG", OBJ_RECTANGLE_LABEL, 0, 0, 0);
+   }
+   ObjectSetInteger(0, "Panel_Metrics_BG", OBJPROP_XDISTANCE, 5);
+   ObjectSetInteger(0, "Panel_Metrics_BG", OBJPROP_YDISTANCE, 15);
+   ObjectSetInteger(0, "Panel_Metrics_BG", OBJPROP_XSIZE, 155);
+   ObjectSetInteger(0, "Panel_Metrics_BG", OBJPROP_YSIZE, 250);
+   ObjectSetInteger(0, "Panel_Metrics_BG", OBJPROP_BGCOLOR, RGB(14, 35, 35));
+   ObjectSetInteger(0, "Panel_Metrics_BG", OBJPROP_BORDER_COLOR, RGB(32, 178, 170));
+   ObjectSetInteger(0, "Panel_Metrics_BG", OBJPROP_ZORDER, 1);
+   
+   // ============================================
+   // NEWS EVENT PANEL (Top-Right) - Calibrated
+   // ============================================
+   if(ObjectFind(0, "Panel_News_BG") == -1) {
+      ObjectCreate(0, "Panel_News_BG", OBJ_RECTANGLE_LABEL, 0, 0, 0);
+   }
+   ObjectSetInteger(0, "Panel_News_BG", OBJPROP_XDISTANCE, 165);
+   ObjectSetInteger(0, "Panel_News_BG", OBJPROP_YDISTANCE, 15);
+   ObjectSetInteger(0, "Panel_News_BG", OBJPROP_XSIZE, 320);
+   ObjectSetInteger(0, "Panel_News_BG", OBJPROP_YSIZE, 250);
+   ObjectSetInteger(0, "Panel_News_BG", OBJPROP_BGCOLOR, RGB(16, 16, 16));
+   ObjectSetInteger(0, "Panel_News_BG", OBJPROP_BORDER_COLOR, RGB(105, 105, 105));
+   ObjectSetInteger(0, "Panel_News_BG", OBJPROP_ZORDER, 1);
+   
+   // ============================================
+   // GRID STATISTICS PANEL (Bottom-Wide)
+   // ============================================
+   if(ObjectFind(0, "Panel_Grid_BG") == -1) {
+      ObjectCreate(0, "Panel_Grid_BG", OBJ_RECTANGLE_LABEL, 0, 0, 0);
+   }
+   ObjectSetInteger(0, "Panel_Grid_BG", OBJPROP_XDISTANCE, 5);
+   ObjectSetInteger(0, "Panel_Grid_BG", OBJPROP_YDISTANCE, 275);
+   ObjectSetInteger(0, "Panel_Grid_BG", OBJPROP_XSIZE, 480);
+   ObjectSetInteger(0, "Panel_Grid_BG", OBJPROP_YSIZE, 220);
+   ObjectSetInteger(0, "Panel_Grid_BG", OBJPROP_BGCOLOR, RGB(18, 18, 24));
+   ObjectSetInteger(0, "Panel_Grid_BG", OBJPROP_BORDER_COLOR, RGB(0, 139, 139));
+   ObjectSetInteger(0, "Panel_Grid_BG", OBJPROP_ZORDER, 1);
+}
+
+void lizong_47(string Para_0_st, int Para_1_in) {
+   for(int Local_4_in = 0; Local_4_in < ArraySize(Global_22_a_168_ko); Local_4_in++) {
+      if(Global_22_a_168_ko[Local_4_in].st_1 == Para_0_st) {
+         // Manual trading: append "M" to comment
+         string modifiedComment = TradeComment + " M";
+         
+         // Store for trading logic
+         Global_22_a_168_ko[Local_4_in].bo_5 = (Para_1_in == 1);  // Buy signal
+         Global_22_a_168_ko[Local_4_in].bo_6 = (Para_1_in == -1); // Sell signal
+         Global_43_bo = true; // Mark that trade has been initiated
+         
+         // Execute manual trade
+         double entryPrice = SymbolInfoDouble(Para_0_st, SYMBOL_ASK);
+         double lot = lizong_36(Para_0_st, LotSizingValueFixed, 1, 0);
+         
+         if(Para_1_in == 1) { // BUY
+            trade_engine.Buy(lot, Para_0_st, entryPrice, 0, 0, modifiedComment);
+         } else if(Para_1_in == -1) { // SELL
+            trade_engine.Sell(lot, Para_0_st, entryPrice, 0, 0, modifiedComment);
+         }
+         
+         // Continue with grid trading logic
+         lizong_33(Local_4_in, true);
+         return;
+      }
+   }
+}
+
+void lizong_48(string Para_0_st) {
+   if(Para_0_st == "but_Buy") {
+      lizong_47(Global_36_st, 1);
+   }
+   else if(Para_0_st == "but_Sell") {
+      lizong_47(Global_36_st, -1);
+   }
+   else if(Para_0_st == "but_SelectPair") {
+      // Cycle through available pairs
+      int pairCount = 0;
+      string availablePairs[];
+      
+      // Parse comma-separated symbols
+      string symbolList = Symbols;
+      int startPos = 0, endPos = 0;
+      while((endPos = StringFind(symbolList, ",", startPos)) != -1) {
+         string pair = StringSubstr(symbolList, startPos, endPos - startPos);
+         ArrayResize(availablePairs, pairCount + 1);
+         availablePairs[pairCount] = pair;
+         pairCount++;
+         startPos = endPos + 1;
+      }
+      // Add last pair
+      ArrayResize(availablePairs, pairCount + 1);
+      availablePairs[pairCount] = StringSubstr(symbolList, startPos);
+      pairCount++;
+      
+      // Cycle to next pair
+      if(pairCount > 0) {
+         Global_41_in = (Global_41_in + 1) % pairCount;
+         Global_36_st = availablePairs[Global_41_in];
+         // Update button text
+         ObjectSetString(0, "but_SelectPair", OBJPROP_TEXT, Global_36_st);
+      }
+   }
+}
+
+void lizong_49(bool Para_0_bo) {
+   if(!ShowPanel) return;
+   
+   int rowY = 0;
+   string displayText = "";
+   color labelColor = clrWhite;
+   
+   // ============================================
+   // LEFT PANEL: MAIN METRICS (18px Line Spacing)
+   // ============================================
+   
+   // Header: BABA ENGINE (Y=35)
+   displayText = "BABA ENGINE";
+   lizong_31("Metrics_Header", 0, 12, 35, displayText, "Arial", RGB(50, 205, 50), FontSize);
+   ObjectSetInteger(0, "Metrics_Header", OBJPROP_ZORDER, 10);
+   
+   // Expected lot (Y=53, +18px)
+   displayText = "Expected: " + DoubleToString(LotSizingValueFixed, 2);
+   lizong_31("Metrics_ExpectedLot", 0, 12, 53, displayText, "Arial", clrWhite, FontSize - 1);
+   ObjectSetInteger(0, "Metrics_ExpectedLot", OBJPROP_ZORDER, 10);
+   
+   // Leverage (Y=71, +18px)
+   long leverage = AccountInfoInteger(ACCOUNT_LEVERAGE);
+   displayText = "Leverage: 1:" + IntegerToString(leverage);
+   lizong_31("Metrics_Leverage", 0, 12, 71, displayText, "Arial", clrWhite, FontSize - 1);
+   ObjectSetInteger(0, "Metrics_Leverage", OBJPROP_ZORDER, 10);
+   
+   // Floating PnL (Y=89, +18px)
+   double floatingPnL = AccountInfoDouble(ACCOUNT_EQUITY) - AccountInfoDouble(ACCOUNT_BALANCE);
+   color pnlColor = (floatingPnL >= 0) ? clrLime : clrRed;
+   displayText = "PnL: " + DoubleToString(floatingPnL, 2);
+   lizong_31("Metrics_FloatingPnL", 0, 12, 89, displayText, "Arial", pnlColor, FontSize - 1);
+   ObjectSetInteger(0, "Metrics_FloatingPnL", OBJPROP_ZORDER, 10);
+   
+   // ML Filter status (Y=107, +18px)
+   displayText = "ML: " + (NewsFilterEnabled ? "ON" : "OFF");
+   labelColor = NewsFilterEnabled ? clrLime : clrRed;
+   lizong_31("Metrics_MLFilter", 0, 12, 107, displayText, "Arial", labelColor, FontSize - 1);
+   ObjectSetInteger(0, "Metrics_MLFilter", OBJPROP_ZORDER, 10);
+   
+   // Manual trade indicator (Y=125, +18px)
+   displayText = "Manual: " + (Global_43_bo ? "YES" : "NO");
+   labelColor = Global_43_bo ? clrYellow : clrGray;
+   lizong_31("Metrics_ManualTrade", 0, 12, 125, displayText, "Arial", labelColor, FontSize - 1);
+   ObjectSetInteger(0, "Metrics_ManualTrade", OBJPROP_ZORDER, 10);
+   
+   // Check for active trades on selected symbol
+   Global_44_bo = HasActiveTradeOnSymbol(Global_36_st);
+   
+   // Update dashboard stats only on M15 bar close (Low CPU - not every tick)
+   if(IsNewM15Bar()) {
+      UpdateDashboardStats();
+   }
+   
+   // Current trading time (Y=143, +18px)
+   displayText = "Time: " + TimeToString(TimeCurrent(), TIME_MINUTES);
+   lizong_31("Metrics_Time", 0, 12, 143, displayText, "Arial", clrWhite, FontSize - 1);
+   ObjectSetInteger(0, "Metrics_Time", OBJPROP_ZORDER, 10);
+   
+   // Free margin (Y=161, +18px)
+   double freeMargin = AccountInfoDouble(ACCOUNT_MARGIN_FREE);
+   displayText = "FM: " + DoubleToString(freeMargin, 0);
+   lizong_31("Metrics_FreeMargin", 0, 12, 161, displayText, "Arial", clrWhite, FontSize - 1);
+   ObjectSetInteger(0, "Metrics_FreeMargin", OBJPROP_ZORDER, 10);
+   
+   // Balance (Y=179, +18px)
+   double balance = AccountInfoDouble(ACCOUNT_BALANCE);
+   displayText = "Bal: " + DoubleToString(balance, 2);
+   lizong_31("Metrics_Balance", 0, 12, 179, displayText, "Arial", clrCyan, FontSize - 1);
+   ObjectSetInteger(0, "Metrics_Balance", OBJPROP_ZORDER, 10);
+   
+   // Equity (Y=197, +18px)
+   double equity = AccountInfoDouble(ACCOUNT_EQUITY);
+   displayText = "Eq: " + DoubleToString(equity, 2);
+   lizong_31("Metrics_Equity", 0, 12, 197, displayText, "Arial", clrYellow, FontSize - 1);
+   ObjectSetInteger(0, "Metrics_Equity", OBJPROP_ZORDER, 10);
+   
+   // ============================================
+   // RIGHT PANEL: NEWS DASHBOARD (Aligned)
+   // ============================================
+   
+   // News Dashboard Headers (Y=35)
+   lizong_31("News_Header_Time", 0, 175, 35, "Time", "Arial", RGB(32, 178, 170), FontSize - 1);
+   ObjectSetInteger(0, "News_Header_Time", OBJPROP_ZORDER, 10);
+   
+   lizong_31("News_Header_Currency", 0, 215, 35, "Curr", "Arial", RGB(32, 178, 170), FontSize - 1);
+   ObjectSetInteger(0, "News_Header_Currency", OBJPROP_ZORDER, 10);
+   
+   lizong_31("News_Header_Impact", 0, 260, 35, "Impact", "Arial", RGB(32, 178, 170), FontSize - 1);
+   ObjectSetInteger(0, "News_Header_Impact", OBJPROP_ZORDER, 10);
+   
+   lizong_31("News_Header_Event", 0, 320, 35, "Event", "Arial", RGB(32, 178, 170), FontSize - 1);
+   ObjectSetInteger(0, "News_Header_Event", OBJPROP_ZORDER, 10);
+   
+   // Mock News Row (if enabled, Y=53)
+   if(NewsFilterEnabled) {
+      lizong_31("News_Row1_Time", 0, 175, 53, "21:00", "Arial", clrWhite, FontSize - 1);
+      ObjectSetInteger(0, "News_Row1_Time", OBJPROP_ZORDER, 10);
+      
+      lizong_31("News_Row1_Curr", 0, 215, 53, "USD", "Arial", clrWhite, FontSize - 1);
+      ObjectSetInteger(0, "News_Row1_Curr", OBJPROP_ZORDER, 10);
+      
+      lizong_31("News_Row1_Impact", 0, 260, 53, "HIGH", "Arial", clrRed, FontSize - 1);
+      ObjectSetInteger(0, "News_Row1_Impact", OBJPROP_ZORDER, 10);
+   }
+   
+   // Info message: Next price shows only after active trade (Y=90+)
+   if(!Global_44_bo) {
+      lizong_31("News_Info", 0, 175, 100, "Next price shows", "Arial", RGB(100, 100, 100), FontSize - 1);
+      ObjectSetInteger(0, "News_Info", OBJPROP_ZORDER, 10);
+      
+      lizong_31("News_Info2", 0, 175, 118, "when trade active", "Arial", RGB(100, 100, 100), FontSize - 1);
+      ObjectSetInteger(0, "News_Info2", OBJPROP_ZORDER, 10);
+   }
+   
+   // ============================================
+   // BOTTOM PANEL: PER-SYMBOL BUY/SELL GRID
+   // ============================================
+   
+   // Column Headers (Y=295) - Baseline table structure
+   lizong_31("Grid_Header_Pair", 0, 15, 295, "Pair", "Arial", RGB(32, 178, 170), FontSize);
+   ObjectSetInteger(0, "Grid_Header_Pair", OBJPROP_ZORDER, 10);
+   
+   lizong_31("Grid_Header_Time", 0, 100, 295, "Trading Time", "Arial", RGB(32, 178, 170), FontSize);
+   ObjectSetInteger(0, "Grid_Header_Time", OBJPROP_ZORDER, 10);
+   
+   lizong_31("Grid_Header_Open", 0, 230, 295, "Entry / Start Lot", "Arial", RGB(32, 178, 170), FontSize);
+   ObjectSetInteger(0, "Grid_Header_Open", OBJPROP_ZORDER, 10);
+   
+   // Dynamic Per-Symbol Grid Data Rows (36px increment for stacked Buy/Sell lines)
+   int rowYBase = 315;
+   for(int i = 0; i < ArraySize(Global_22_a_168_ko); i++) {
+      string symbolName = Global_22_a_168_ko[i].st_1;
+      if(symbolName == "" || symbolName == "??????") continue;
+      
+      // Initialize per-symbol tracking variables
+      double symbolBuyLots = 0.0;
+      double symbolSellLots = 0.0;
+      double symbolBuyProfit = 0.0;
+      double symbolSellProfit = 0.0;
+      
+      // Inner loop: Aggregate buy/sell metrics for this specific symbol
+      int posCount = PositionsTotal();
+      for(int p = 0; p < posCount; p++) {
+         if(PositionSelectByTicket(PositionGetTicket(p))) {
+            string posSymbol = PositionGetString(POSITION_SYMBOL);
+            if(posSymbol == symbolName) {
+               int posType = (int)PositionGetInteger(POSITION_TYPE);
+               double volume = PositionGetDouble(POSITION_VOLUME);
+               double posProfit = PositionGetDouble(POSITION_PROFIT);
+               double posSwap = PositionGetDouble(POSITION_SWAP);
+               double posComm = PositionGetDouble(POSITION_COMMISSION);
+               double netPnL = posProfit + posSwap + posComm;
+               
+               if(posType == POSITION_TYPE_BUY) {
+                  symbolBuyLots += volume;
+                  symbolBuyProfit += netPnL;
+               }
+               else if(posType == POSITION_TYPE_SELL) {
+                  symbolSellLots += volume;
+                  symbolSellProfit += netPnL;
+               }
+            }
+         }
+      }
+      
+      // Row Column 1 (X=15): Symbol name
+      displayText = symbolName;
+      lizong_31("Grid_Row_" + IntegerToString(i) + "_Pair", 0, 15, rowYBase, displayText, "Arial", clrWhite, FontSize - 1);
+      ObjectSetInteger(0, "Grid_Row_" + IntegerToString(i) + "_Pair", OBJPROP_ZORDER, 10);
+      
+      // Row Column 2 (X=100): Trading time period
+      displayText = "00:00 - 23:59";
+      lizong_31("Grid_Row_" + IntegerToString(i) + "_Time", 0, 100, rowYBase, displayText, "Arial", clrWhite, FontSize - 1);
+      ObjectSetInteger(0, "Grid_Row_" + IntegerToString(i) + "_Time", OBJPROP_ZORDER, 10);
+      
+      // Row Column 3 (X=230): Stacked Buy/Sell breakdown
+      // Line 1 (Y=rowYBase): Buy metrics in green
+      displayText = "Buy " + DoubleToString(symbolBuyLots, 2) + " / " + DoubleToString(symbolBuyProfit, 2) + "$";
+      lizong_31("Grid_Row_" + IntegerToString(i) + "_Buy", 0, 230, rowYBase, displayText, "Arial", clrLime, FontSize - 1);
+      ObjectSetInteger(0, "Grid_Row_" + IntegerToString(i) + "_Buy", OBJPROP_ZORDER, 10);
+      
+      // Line 2 (Y=rowYBase+14): Sell metrics in red
+      displayText = "Sell " + DoubleToString(symbolSellLots, 2) + " / " + DoubleToString(symbolSellProfit, 2) + "$";
+      lizong_31("Grid_Row_" + IntegerToString(i) + "_Sell", 0, 230, rowYBase + 14, displayText, "Arial", clrRed, FontSize - 1);
+      ObjectSetInteger(0, "Grid_Row_" + IntegerToString(i) + "_Sell", OBJPROP_ZORDER, 10);
+      
+      // Row Column 4 (X=370): Start lot configuration
+      displayText = "Start: " + DoubleToString(LotSizingValueFixed, 2);
+      lizong_31("Grid_Row_" + IntegerToString(i) + "_StartLot", 0, 370, rowYBase, displayText, "Arial", clrCyan, FontSize - 1);
+      ObjectSetInteger(0, "Grid_Row_" + IntegerToString(i) + "_StartLot", OBJPROP_ZORDER, 10);
+      
+      rowYBase += 36;  // Increment row Y position by 36 pixels (accounts for stacked Buy/Sell lines)
+   }
+   
+   // Force MT5 to update UI on every tick
+   ChartRedraw(0);
+}
+
+bool lizong_50(long Para_0_lo, string Para_1_st, int Para_2_in, int Para_3_in, int Para_4_in, int Para_5_in, int Para_6_in, int Para_7_in, string Para_8_st, string Para_9_st, int Para_10_in, int Para_11_in, int Para_12_in, int Para_13_in, char Para_14_ch, char Para_15_ch, char Para_16_ch, char Para_17_ch, long Para_18_lo) {
+   if(!ObjectCreate(Para_0_lo, Para_1_st, OBJ_BUTTON, Para_2_in, 0, 0)) return false;
+   ObjectSetInteger(Para_0_lo, Para_1_st, OBJPROP_XDISTANCE, Para_3_in);
+   ObjectSetInteger(Para_0_lo, Para_1_st, OBJPROP_YDISTANCE, Para_4_in);
+   ObjectSetInteger(Para_0_lo, Para_1_st, OBJPROP_XSIZE, Para_5_in);
+   ObjectSetInteger(Para_0_lo, Para_1_st, OBJPROP_YSIZE, Para_6_in);
+   ObjectSetString(Para_0_lo, Para_1_st, OBJPROP_TEXT, Para_8_st);
+   return true;
+}
