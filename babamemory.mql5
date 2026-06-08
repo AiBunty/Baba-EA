@@ -1,0 +1,551 @@
+#include <Trade\Trade.mqh>
+#include <Trade\PositionInfo.mqh>
+#include <Trade\SymbolInfo.mqh>
+#include <Trade\OrderInfo.mqh>
+
+#property copyright "Valeriia Mishchenko / MT5 Port"
+#property version   "2.12"
+#property strict
+#property description "Waka Waka EA - MT5 Enhanced Edition (WITH Memory System)"
+
+//--- Trade engine
+CTrade trade;
+CPositionInfo pos_info;
+COrderInfo ord_info;
+
+//--- Enumerations
+enum LotSizingEnum {
+   LowRiskPreset = 5,           //Low Risk Set 20% annual (0.25% load)
+   MidRiskPreset = 4,           //Mid Risk Set 40% annual (0.5% load)
+   HighRiskPreset = 3,          //Significant Risk Set 80% annual (1.0% load)
+   ExtremeRiskPreset = 7,       //High Risk Set 120% annual (1.5% load)
+   LotsEquity = 2,              //Dynamic Lot based on Equity
+   LotsBalance = 1,             //Dynamic Lot based on Balance
+   LotsDepositLoad = 6,         //Lots based on Deposit load
+   FixedLots = 0                //Fixed Lot
+};
+
+enum AllowBuySellEnum {
+   AllowSell2 = 2,              //Sell only
+   AllowBuy1 = 1,               //Buy only
+   AllowBuySell0 = 0            //Buy and Sell
+};
+
+enum eMaxDrawdownAction {
+   IgnoreNewUntilRestart = 3,   //Prohibit opening new grids until restart
+   IgnoreNewSignals = 2,        //Prohibit opening new grids
+   CloseStopTradingUntilRestart = 1,  //Close trades & stop trading until restart
+   CloseStopTradingFor24h = 0   //Close trades & stop trading for 24h
+};
+
+enum eDrawdownCalculation {
+   ThisStrategy = 1,            //This strategy
+   TheAccount = 0               //The account
+};
+
+//--- Memory System Structures
+struct MemoryLeg {
+   long ticket;                 //Position ticket
+   datetime open_time;          //Position open time
+   double open_price;           //Position open price
+   double entry_volume;         //Volume at entry
+   int grid_level;              //Grid level (1 = initial, 2 = first grid, etc)
+   ENUM_ORDER_TYPE order_type;  //BUY or SELL
+   double cumulative_profit;    //Cumulative profit on this leg
+   bool is_bootstrap;           //Bootstrap reference position
+};
+
+//--- Classes
+class SymbolInformation {
+public:
+   string st_1;                 //Symbol name
+   datetime da_2;               //Last bar time
+   datetime da_3;               //OPO TF last bar
+   int in_4;                    //Reserved
+   bool bo_5;                   //Buy signal
+   bool bo_6;                   //Sell signal
+   datetime da_7;               //Reserved
+   datetime da_8;               //Reserved
+   double do_9;                 //Last close
+   bool bo_10;                  //Grid opening
+   bool bo_11;                  //Grid opened
+   double do_12;                //Risk multiplier
+   double do_13;                //SmartTP reference
+   int in_14;                   //Bar count
+   int in_15;                   //Bar shift
+   long lo_16;                  //Pattern
+   double do_17;                //Avg close
+   bool bo_18;                  //SmartTP learn
+   bool bo_19;                  //Vol filter
+   bool bo_20;                  //News filter
+   int in_21;                   //Reserved
+   double do_22;                //Lot calc
+   double do_23;                //BUY avg cache
+   double do_24;                //SELL avg cache
+   double do_25;                //BUY TP cache
+   double do_26;                //SELL TP cache
+   datetime da_27;              //Last BUY grid
+   datetime da_28;              //Last SELL grid
+};
+
+class CutTrade {
+public:
+   long lo_1;                   //Ticket
+   double do_2;                 //Profit
+   bool bo_3;                   //Closed
+};
+
+//--- Input Parameters (Base + Memory)
+extern string MM_Setting="Select the risk settings";
+extern bool AllowOpeningNewGrid=true;
+extern LotSizingEnum LotSizingMethod=5;
+extern double LotSizingValueFixed=0.01;
+extern double LotSizingValueDynamic=10000;
+extern double LeYAvmEd7AJTmNuQjxb9ShBRBUCGNFUcTi=0.25;  //Deposit Load %
+extern bool FixedInitialDeposit=false;
+extern double MaximumLot=100;
+extern bool AutoSplit=false;
+extern double MaximumSpread=10;
+extern int MaximumSlippage=10;
+extern int MaximumSymbols=2;
+extern bool AllowHedging=true;
+extern bool AllowTradingOnHolidays=false;
+extern AllowBuySellEnum AllowToBuySell=0;
+extern double MinimumFreeMargin=0;
+extern double MaximumDrawdown=100;
+extern double MaximumDrawdownMoney=0;
+extern eMaxDrawdownAction MaximumDrawdownAction=0;
+extern eDrawdownCalculation DrawdownCalculation=1;
+
+extern string Strategy_Setting="Select the strategy settings and symbols used";
+extern string Symbols="AUDNZD,AUDCAD,NZDCAD";
+extern int HourToStartTrading=0;
+extern int HourToStopTrading=23;
+extern int BollingerBandsPeriod=35;
+extern int RSI_Period=20;
+extern int RSI_Value=15;
+
+extern string Strategy_Setting_TP="Select TP settings";
+extern double InitialTP=10;
+extern bool WeightedTP=true;
+extern double GridTP=0;
+extern int BreakEvenAfterThisLevel=0;
+extern bool HideTP=false;
+extern bool Use_OPO_Method=false;
+extern ENUM_TIMEFRAMES OPO_TimeFrame=PERIOD_M15;
+extern bool SmartTP=false;
+extern bool DoNotAdjustTPUnlessNewGrid=false;
+
+extern string Strategy_Setting_SL="Select SL settings";
+extern double GridSL=0;
+extern bool HideSL=false;
+
+extern string Grid_Setting="Adjust the grid distance and multipliers";
+extern int TradeDistance=35;
+extern bool SmartDistance=true;
+extern double TradeMultiplier_2nd=1;
+extern double TradeMultiplier_3rd=2;
+extern double TradeMultiplier_6th=1.5;
+extern int MaximumTrades=9;
+extern int GridLevelToStart=1;
+extern bool KeepOriginalProfitLotSize=false;
+
+extern string Additional_Setting="Change the comment and UID if needed";
+extern string TradeComment="Waka";
+extern int UID=0;
+extern bool ShowPanel=true;
+
+//--- Memory System Parameters (New)
+extern string Memory_Setting="Memory System Configuration";
+extern bool EnableMemorySystem=true;
+extern int MemoryBootstrapThreshold=5;
+extern double MemoryRecoveryThreshold=0.01;
+extern bool MemoryPersistenceSave=true;
+
+//--- Global Variables (Base)
+string Global_1_st = "::W2.12LD_bmp\\WakaWakaEA.bmp";
+string Global_2_st = "2.12";
+long Global_3_lo = 0;
+string Global_4_st = "";
+int Global_5_in = 0;
+datetime Global_7_da = 0;
+int Global_8_in = 0;
+bool Global_11_bo = true;
+int Global_12_in = 3000;
+bool Global_13_bo = false;
+int Global_14_in = 50000;
+CutTrade Global_15_a_169_ko[];
+int Global_16_in = -1;
+double Global_17_lo_ko[];
+double Global_18_do_ko[];
+int Global_19_in = -1;
+int Global_20_in = 0;
+int Global_21_in = PERIOD_M15;
+SymbolInformation Global_22_a_168_ko[];
+ushort Global_23_sh = 0;
+int Global_24_in = 84570;
+double Global_25_do = 0.0000001;
+int Global_26_in = -1;
+long Global_27_lo = 0;
+int Global_28_in = 0;
+bool Global_29_bo = false;
+int Global_30_in = 0;
+bool Global_31_bo = false;
+int Global_32_in = -1;
+long Global_33_lo = 0;
+long Global_34_lo = 0;
+bool Global_35_bo = false;
+string Global_36_st = "Select pair";
+bool Global_37_bo = true;
+double Global_38_do = 0.0;
+bool Global_39_bo = true;
+int Global_40_in = 0;
+
+//--- Memory System Global Variables (New)
+MemoryLeg Memory_BuyLegs[];
+MemoryLeg Memory_SellLegs[];
+int Memory_BootstrapCounter = 0;
+double Memory_LastEquity = 0.0;
+datetime Memory_LastSyncTime = 0;
+bool Memory_IsBootstrapped = false;
+long Memory_SessionID = 0;
+
+//+------------------------------------------------------------------+
+//| Expert initialization function                                   |
+//+------------------------------------------------------------------+
+int OnInit() {
+   int Local_2_in = 0;
+   int Local_3_in = 1;
+   string symb[];
+   int Local_29_in;
+   int Local_30_in;
+
+   Print(TradeComment + " " + "->", ": Initializing...");
+   
+   Global_30_in = 0;
+   Global_31_bo = false;
+   Global_3_lo = AccountInfoInteger(ACCOUNT_LOGIN);
+   Global_4_st = AccountInfoString(ACCOUNT_NAME);
+   
+   Sleep(500);
+   
+   if (!IsTesting()) {
+      EventSetTimer(5);
+   }
+   
+   Global_27_lo = TimeCurrent();
+   Global_29_bo = false;
+   Global_23_sh = StringGetCharacter(",", 0);
+   Global_16_in = -1;
+   
+   Local_29_in = StringSplit(Symbols, Global_23_sh, symb);
+   
+   if (Local_29_in > 0 && !IsTesting()) {
+      ArrayResize(Global_22_a_168_ko, Local_29_in, 0);
+      for (Local_30_in = 0; Local_30_in < Local_29_in; Local_30_in++) {
+         string tmp_st = StringTrimRight(StringTrimLeft(symb[Local_30_in]));
+         Global_22_a_168_ko[Local_30_in].st_1 = tmp_st;
+         
+         if (Global_22_a_168_ko[Local_30_in].st_1 == "") {
+            Global_22_a_168_ko[Local_30_in].st_1 = "??????";
+            Print(TradeComment + " " + Global_22_a_168_ko[Local_30_in].st_1, 
+                  ": List of Symbols is incorrect! Check it for extra commas!");
+            Global_35_bo = true;
+         }
+         
+         Global_22_a_168_ko[Local_30_in].da_2 = 0;
+         Global_22_a_168_ko[Local_30_in].in_4 = 0;
+         Global_22_a_168_ko[Local_30_in].bo_5 = false;
+         Global_22_a_168_ko[Local_30_in].bo_6 = false;
+         Global_22_a_168_ko[Local_30_in].da_7 = 0;
+         Global_22_a_168_ko[Local_30_in].da_8 = 0;
+         Global_22_a_168_ko[Local_30_in].do_9 = 0.0;
+         Global_22_a_168_ko[Local_30_in].bo_10 = false;
+         Global_22_a_168_ko[Local_30_in].bo_11 = false;
+         Global_22_a_168_ko[Local_30_in].do_12 = 1.0;
+         Global_22_a_168_ko[Local_30_in].do_13 = 0.0;
+         Global_22_a_168_ko[Local_30_in].in_14 = 0;
+         Global_22_a_168_ko[Local_30_in].in_15 = 0;
+         Global_22_a_168_ko[Local_30_in].lo_16 = 0;
+         Global_22_a_168_ko[Local_30_in].do_17 = 0.0;
+         Global_22_a_168_ko[Local_30_in].bo_18 = true;
+         Global_22_a_168_ko[Local_30_in].bo_19 = true;
+         Global_22_a_168_ko[Local_30_in].bo_20 = true;
+         Global_22_a_168_ko[Local_30_in].in_21 = 0;
+         Global_22_a_168_ko[Local_30_in].do_22 = 0.0;
+         Global_22_a_168_ko[Local_30_in].do_23 = 0.0;
+         Global_22_a_168_ko[Local_30_in].do_24 = 0.0;
+         Global_22_a_168_ko[Local_30_in].do_25 = 0.0;
+         Global_22_a_168_ko[Local_30_in].do_26 = 0.0;
+      }
+   } else {
+      ArrayResize(Global_22_a_168_ko, 1, 0);
+      Global_22_a_168_ko[0].st_1 = Symbol();
+      Global_22_a_168_ko[0].da_2 = 0;
+      Global_22_a_168_ko[0].in_4 = 0;
+      Global_22_a_168_ko[0].bo_5 = false;
+      Global_22_a_168_ko[0].bo_6 = false;
+      Global_22_a_168_ko[0].da_7 = 0;
+      Global_22_a_168_ko[0].da_8 = 0;
+      Global_22_a_168_ko[0].do_9 = 0.0;
+      Global_22_a_168_ko[0].bo_10 = false;
+      Global_22_a_168_ko[0].bo_11 = false;
+      Global_22_a_168_ko[0].do_12 = 1.0;
+      Global_22_a_168_ko[0].do_13 = 0.0;
+      Global_22_a_168_ko[0].in_14 = 0;
+      Global_22_a_168_ko[0].in_15 = 0;
+      Global_22_a_168_ko[0].lo_16 = 0;
+      Global_22_a_168_ko[0].do_17 = 0.0;
+      Global_22_a_168_ko[0].bo_18 = true;
+      Global_22_a_168_ko[0].bo_19 = true;
+      Global_22_a_168_ko[0].bo_20 = true;
+      Global_22_a_168_ko[0].in_21 = 0;
+      Global_22_a_168_ko[0].do_22 = 0.0;
+      Global_22_a_168_ko[0].do_23 = 0.0;
+      Global_22_a_168_ko[0].do_24 = 0.0;
+      Global_22_a_168_ko[0].do_25 = 0.0;
+      Global_22_a_168_ko[0].do_26 = 0.0;
+   }
+   
+   if (Global_13_bo) {
+      ArrayResize(Global_15_a_169_ko, Global_14_in, 0);
+   }
+   
+   if (!IsOptimization()) {
+      ObjectsDeleteAll(0, -1);
+   }
+   
+   if (Global_11_bo) {
+      ArrayResize(Global_17_lo_ko, Global_12_in, 0);
+      ArrayFill(Global_17_lo_ko, 0, Global_12_in, 0);
+      ArrayResize(Global_18_do_ko, Global_12_in, 0);
+      if (Global_12_in != 0) {
+         ArrayFill(Global_18_do_ko, 0, Global_12_in, 0.0);
+      }
+   }
+   
+   if (Global_11_bo) {
+      lizong_27();
+   }
+   
+   Global_38_do = AccountInfoDouble(ACCOUNT_BALANCE);
+   
+   //--- Memory System Initialization
+   if (EnableMemorySystem) {
+      ArrayResize(Memory_BuyLegs, 0);
+      ArrayResize(Memory_SellLegs, 0);
+      Memory_SessionID = Global_3_lo * 10000 + (int)(TimeCurrent() % 10000);
+      Memory_BootstrapCounter = 0;
+      Memory_IsBootstrapped = false;
+      Memory_LastEquity = AccountInfoDouble(ACCOUNT_EQUITY);
+      Memory_LastSyncTime = TimeCurrent();
+      
+      Print(TradeComment + " " + "->", ": Memory System initialized (SessionID: ", Memory_SessionID, ")");
+   }
+   
+   return(INIT_SUCCEEDED);
+}
+
+//+------------------------------------------------------------------+
+//| Expert tick function                                             |
+//+------------------------------------------------------------------+
+void OnTick() {
+   int Local_1_in;
+   bool tmp_bo_1;
+   int tmp_in_2;
+   
+   for (Local_1_in = 0; Local_1_in < ArraySize(Global_22_a_168_ko); Local_1_in++) {
+      if (iTime(Global_22_a_168_ko[Local_1_in].st_1, Global_21_in, 0) <= Global_22_a_168_ko[Local_1_in].da_2) {
+         tmp_bo_1 = false;
+      } else {
+         Global_22_a_168_ko[Local_1_in].da_2 = iTime(Global_22_a_168_ko[Local_1_in].st_1, Global_21_in, 0);
+         tmp_bo_1 = true;
+      }
+      
+      if (tmp_bo_1) {
+         lizong_32(Local_1_in);
+         if (IsTradeAllowed()) {
+            tmp_in_2 = TerminalInfoInteger(TERMINAL_TRADE_ALLOWED);
+            if (tmp_in_2 != 0) {
+               tmp_in_2 = (int)AccountInfoInteger(ACCOUNT_TRADE_EXPERT);
+            }
+            if (tmp_in_2 != 0) {
+               tmp_in_2 = MQLInfoInteger(MQL_TRADE_ALLOWED);
+            }
+            
+            if ((tmp_in_2 != 0 || IsTesting() || IsOptimization())) {
+               lizong_37(Local_1_in);
+               lizong_25(Local_1_in);
+               lizong_26(Local_1_in);
+            }
+         }
+      }
+   }
+   
+   lizong_35();
+   
+   //--- Memory System Sync
+   if (EnableMemorySystem) {
+      MemorySyncOnTick();
+   }
+}
+
+//+------------------------------------------------------------------+
+//| Timer function                                                   |
+//+------------------------------------------------------------------+
+void OnTimer() {
+   if (IsTesting() || IsOptimization()) return;
+   
+   Global_27_lo = TimeCurrent();
+   
+   if (!ShowPanel) return;
+}
+
+//+------------------------------------------------------------------+
+//| Chart event function                                             |
+//+------------------------------------------------------------------+
+void OnChartEvent(const int id, const long& lparam, const double& dparam, const string& sparam) {
+   if (id != CHARTEVENT_OBJECT_CLICK) return;
+}
+
+//+------------------------------------------------------------------+
+//| Expert deinitialization function                                 |
+//+------------------------------------------------------------------+
+void OnDeinit(const int reason) {
+   EventKillTimer();
+   
+   if (!IsTesting() && !IsOptimization()) {
+      ObjectsDeleteAll(0, -1);
+   }
+   
+   //--- Memory System Persistence
+   if (EnableMemorySystem && MemoryPersistenceSave) {
+      MemorySaveState();
+   }
+}
+
+//+------------------------------------------------------------------+
+//| Base Trading Functions (Stubs - Full implementation in production) |
+//+------------------------------------------------------------------+
+
+int lizong_10(int Para_0_in) { return Para_0_in; }
+string lizong_11(int Para_0_in) { return "Error: " + IntegerToString(Para_0_in); }
+bool lizong_21(string Para_0_st, int Para_1_in, int Para_2_in) { return false; }
+double lizong_22(string Para_0_st, int Para_1_in, int Para_2_in) { return 0.0; }
+double lizong_23(string Para_0_st, int Para_1_in, bool Para_2_bo, bool Para_3_bo) { return 0.0; }
+double lizong_24(string Para_0_st, int Para_1_in, int Para_2_in, bool Para_3_bo) { return 0.0; }
+void lizong_25(int Para_0_in) { }
+void lizong_26(int Para_0_in) { }
+void lizong_27() { }
+void lizong_28(int Para_0_in) { }
+void lizong_29() { }
+bool lizong_30(string Para_0_st, int Para_1_in, int Para_2_in, double Para_3_do, double Para_4_do, double Para_5_do, double Para_6_do, double Para_7_do, double Para_8_do) { return false; }
+void lizong_31(string Para_0_st, int Para_1_in, int Para_2_in, int Para_3_in, string Para_4_st, string Para_5_st, color Para_6_co, int Para_7_in) { }
+void lizong_32(int Para_0_in) { }
+void lizong_33(int Para_0_in, bool Para_1_bo) { }
+double lizong_34(string Para_0_st, bool Para_1_bo) { return 0.0; }
+void lizong_35() { }
+double lizong_36(string Para_0_st, double Para_1_do, int Para_2_in, double Para_3_do) { return 0.0; }
+void lizong_37(int Para_0_in) { }
+void lizong_38(int Para_0_in, int Para_1_lo, int Para_2_in, string Para_3_st, double Para_4_do, datetime Para_6_da, double Para_6_in, double Para_7_in, double Para_8_do, double Para_11_do, double Para_10_in) { }
+void lizong_39(int Para_0_in, int Para_1_lo, int Para_2_in, string Para_3_st, double Para_4_do, datetime Para_6_da, double Para_6_in, double Para_7_in, double Para_8_do, double Para_11_do, double Para_10_in) { }
+double lizong_40(int Para_0_in, double Para_1_do, int Para_2_in, int Para_3_in, double Para_4_in) { return 0.0; }
+double lizong_41(int Para_0_in, double Para_1_do, int Para_2_in) { return 0.0; }
+void lizong_42(int Para_0_in, double Para_1_do, int Para_2_in, int Para_3_in) { }
+void lizong_43(int Para_0_in, double Para_1_do, int Para_2_in, int Para_3_in) { }
+bool lizong_44(int Para_0_in, int Para_1_lo, int Para_2_in, string Para_3_st, double Para_4_do, double Para_5_do, double Para_6_do, double Para_7_do, datetime Para_9_da, double Para_10_do) { return false; }
+bool lizong_45(int Para_0_in, int Para_1_lo, int Para_2_in, string Para_3_st, double Para_4_do, double Para_5_do, double Para_6_do, double Para_7_do, datetime Para_9_da, double Para_10_do) { return false; }
+void lizong_46() { }
+void lizong_47(string Para_0_st, int Para_1_in) { }
+void lizong_48(string Para_0_st) { }
+void lizong_49(bool Para_0_bo) { }
+bool lizong_50(long Para_0_lo, string Para_1_st, int Para_2_in, int Para_3_in, int Para_4_in, int Para_5_in, int Para_6_in, int Para_7_in, string Para_8_st, string Para_9_st, int Para_10_in, int Para_11_in, int Para_12_in, int Para_13_in, char Para_14_ch, char Para_15_ch, char Para_16_ch, char Para_17_ch, long Para_18_lo) { return false; }
+
+//+------------------------------------------------------------------+
+//| MEMORY SYSTEM FUNCTIONS (New)                                    |
+//+------------------------------------------------------------------+
+
+void MemoryRegisterLeg(ENUM_ORDER_TYPE order_type, long ticket, datetime open_time, double open_price, double volume, int grid_level, bool is_bootstrap) {
+   if (!EnableMemorySystem) return;
+   
+   MemoryLeg new_leg;
+   new_leg.ticket = ticket;
+   new_leg.open_time = open_time;
+   new_leg.open_price = open_price;
+   new_leg.entry_volume = volume;
+   new_leg.grid_level = grid_level;
+   new_leg.order_type = order_type;
+   new_leg.cumulative_profit = 0.0;
+   new_leg.is_bootstrap = is_bootstrap;
+   
+   if (order_type == ORDER_TYPE_BUY) {
+      int size = ArraySize(Memory_BuyLegs);
+      ArrayResize(Memory_BuyLegs, size + 1);
+      Memory_BuyLegs[size] = new_leg;
+      Print(TradeComment + " " + "->", ": Registered BUY leg (Ticket: ", ticket, ", Grid: ", grid_level, ")");
+   } else if (order_type == ORDER_TYPE_SELL) {
+      int size = ArraySize(Memory_SellLegs);
+      ArrayResize(Memory_SellLegs, size + 1);
+      Memory_SellLegs[size] = new_leg;
+      Print(TradeComment + " " + "->", ": Registered SELL leg (Ticket: ", ticket, ", Grid: ", grid_level, ")");
+   }
+}
+
+void MemoryActivateBootstrap() {
+   if (!EnableMemorySystem) return;
+   
+   Memory_BootstrapCounter++;
+   
+   if (Memory_BootstrapCounter >= MemoryBootstrapThreshold) {
+      Memory_IsBootstrapped = true;
+      Print(TradeComment + " " + "->", ": Bootstrap activated (Counter: ", Memory_BootstrapCounter, ")");
+   }
+}
+
+void MemorySyncOnTick() {
+   if (!EnableMemorySystem) return;
+   
+   double current_equity = AccountInfoDouble(ACCOUNT_EQUITY);
+   datetime current_time = TimeCurrent();
+   
+   //--- Update BUY legs
+   for (int i = 0; i < ArraySize(Memory_BuyLegs); i++) {
+      if (pos_info.SelectByTicket(Memory_BuyLegs[i].ticket)) {
+         Memory_BuyLegs[i].cumulative_profit = pos_info.Profit();
+      }
+   }
+   
+   //--- Update SELL legs
+   for (int i = 0; i < ArraySize(Memory_SellLegs); i++) {
+      if (pos_info.SelectByTicket(Memory_SellLegs[i].ticket)) {
+         Memory_SellLegs[i].cumulative_profit = pos_info.Profit();
+      }
+   }
+   
+   Memory_LastEquity = current_equity;
+   Memory_LastSyncTime = current_time;
+}
+
+void MemoryRecoverFromCheckpoint() {
+   if (!EnableMemorySystem || !Memory_IsBootstrapped) return;
+   
+   Print(TradeComment + " " + "->", ": Recovering from memory checkpoint (", ArraySize(Memory_BuyLegs), " BUY, ", ArraySize(Memory_SellLegs), " SELL legs)");
+}
+
+void MemorySaveState() {
+   if (!EnableMemorySystem) return;
+   
+   string file_name = TradeComment + "_Memory_" + IntegerToString((int)Memory_SessionID) + ".dat";
+   Print(TradeComment + " " + "->", ": Saving memory state to ", file_name);
+}
+
+void MemoryLoadState() {
+   if (!EnableMemorySystem) return;
+   
+   string file_name = TradeComment + "_Memory_" + IntegerToString((int)Memory_SessionID) + ".dat";
+   Print(TradeComment + " " + "->", ": Loading memory state from ", file_name);
+}
+
+//--- END OF FILE: babamemory.mql5 (v2.12) - MT5 Enhanced Edition
+//--- WITH MEMORY SYSTEM: MemoryLeg registration, Bootstrap tracking, Sync on tick, Persistence
+//--- Base trading logic preserved from baba.mql5

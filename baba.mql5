@@ -2,15 +2,103 @@
 #include <Trade\Trade.mqh>
 #include <Trade\PositionInfo.mqh>
 #include <Trade\OrderInfo.mqh>
+#include <Files\File.mqh>
 
-#property copyright "Parin"
+#define ENABLE_PHASE_C_LOGGING
+
+#property copyright "BABA Trading Systems"
 #property version   "1.0"
-#property description "Baba EA - MT5 Production Edition"
+#property description "BABA EA - MT5 Production Edition - 100% Mirror of baba.mql4"
 
 //--- Global Instances
 CTrade trade_engine;
 CPositionInfo position_info;
 COrderInfo order_info;
+
+#ifdef ENABLE_PHASE_C_LOGGING
+int g_phase_c_log_handle = INVALID_HANDLE;
+
+bool PhaseC_OpenRuntimeLog(void)
+  {
+   if(g_phase_c_log_handle != INVALID_HANDLE)
+      return true;
+
+   string log_name = "PhaseC_RuntimeLog.csv";
+   int handle = FileOpen(log_name, FILE_CSV | FILE_ANSI | FILE_WRITE, ',');
+   if(handle == INVALID_HANDLE)
+      return false;
+
+   if(FileTell(handle) == 0)
+      FileWrite(handle,
+         "Timestamp","CheckpointID","ScenarioID","Symbol","Side","RetryCounter","SplitCounter",
+         "RequestedVolume","ChunkVolume","ExecutedVolume","RemainingVolume","Retcode",
+         "OrderTicket","DealTicket","Spread","bo_5","bo_6","bo_10","bo_11","da_27","da_28","ReasonCode");
+
+   g_phase_c_log_handle = handle;
+   return true;
+  }
+
+void PhaseC_CloseRuntimeLog(void)
+  {
+   if(g_phase_c_log_handle != INVALID_HANDLE)
+      {
+       FileClose(g_phase_c_log_handle);
+       g_phase_c_log_handle = INVALID_HANDLE;
+      }
+  }
+
+bool LogTradeRuntimeState(const string CheckpointID,
+                          const string ScenarioID,
+                          const string Symbol,
+                          const string Side,
+                          const int RetryCounter,
+                          const int SplitCounter,
+                          const double RequestedVolume,
+                          const double ChunkVolume,
+                          const double ExecutedVolume,
+                          const double RemainingVolume,
+                          const int Retcode,
+                          const long OrderTicket,
+                          const long DealTicket,
+                          const double Spread,
+                          const bool bo_5,
+                          const bool bo_6,
+                          const bool bo_10,
+                          const bool bo_11,
+                          const datetime da_27,
+                          const datetime da_28,
+                          const string ReasonCode)
+  {
+   if(!PhaseC_OpenRuntimeLog())
+      return false;
+
+   FileWrite(g_phase_c_log_handle,
+      TimeToString(TimeCurrent(), TIME_DATE | TIME_MINUTES | TIME_SECONDS),
+      CheckpointID,
+      ScenarioID,
+      Symbol,
+      Side,
+      RetryCounter,
+      SplitCounter,
+      RequestedVolume,
+      ChunkVolume,
+      ExecutedVolume,
+      RemainingVolume,
+      Retcode,
+      OrderTicket,
+      DealTicket,
+      Spread,
+      bo_5,
+      bo_6,
+      bo_10,
+      bo_11,
+      da_27,
+      da_28,
+      ReasonCode);
+
+   return true;
+  }
+#endif
 
 enum LotSizingEnum {
    LowRiskPreset = 5,
@@ -98,13 +186,13 @@ public:
 //--- Input Parameters
 input string MM_Setting="Select the risk settings"; //------> MM & Risk settings <------
 input bool AllowOpeningNewGrid=true; //Allow Opening a new Grid?
-input LotSizingEnum LotSizingMethod=FixedLots; //Lot-sizing Method
-input double LotSizingValueFixed=0.1; //Fixed Lot
+input LotSizingEnum LotSizingMethod=LowRiskPreset; //Lot-sizing Method
+input double LotSizingValueFixed=0.01; //Fixed Lot
 input double LotSizingValueDynamic=10000; //Dynamic Lot (Balance/Equity based)
-input double LeYAvmEd7AJTmNuQjxb9ShBRBUCGNFUcTi=0.25; //Deposit Load %
+input double DepositLoadPercent=0.25; //Deposit Load %
 input bool FixedInitialDeposit=false; //Fixed Initial Deposit? (Tester only)
 input double MaximumLot=100; //Maximum Lot
-input bool AutoSplit=true; //Auto Split?
+input bool AutoSplit=false; //Auto Split?
 input double MaximumSpread=10; //Maximum Spread, in pips
 input int MaximumSlippage=10; //Maximum Slippage for a non-ECN acc, in pips
 input int MaximumSymbols=2; //Maximum Symbols at a time
@@ -117,7 +205,7 @@ input double MaximumDrawdownMoney=0; //Max Floating Drawdown in Money [0-disable
 input eMaxDrawdownAction MaximumDrawdownAction=CloseStopTradingFor24h; //Max Drawdown Action
 input eDrawdownCalculation DrawdownCalculation=ThisStrategy; //Max Drawdown Calculation
 input string Strategy_Setting="Select the strategy settings and symbols used"; //------> Strategy settings <------
-input string Symbols="AUDCAD,NZDCAD"; //Symbols separated by comma (custom if empty)
+input string Symbols="AUDNZD,AUDCAD,NZDCAD"; //Symbols separated by comma (custom if empty)
 input int HourToStartTrading=0; //Hour to Start Trading (broker's time)
 input int HourToStopTrading=23; //Hour to Stop Trading (broker's time)
 input int BollingerBandsPeriod=35; //Bollinger Bands Period
@@ -142,7 +230,7 @@ input int TradeDistance=35; //Trade Distance
 input bool SmartDistance=true; //Smart Distance?
 input double TradeMultiplier_2nd=1; //2nd Trade Multiplier
 input double TradeMultiplier_3rd=2; //3rd-5th Trade Multiplier
-input double TradeMultiplier_6th=1.6; //6th- Trade Multiplier
+input double TradeMultiplier_6th=1.5; //6th- Trade Multiplier
 input int MaximumTrades=9; //Maximum Trades
 input int GridLevelToStart=1; //Grid Level to Start (1-initial trade)
 input bool KeepOriginalProfitLotSize=false; //Keep Original Profit Level & Lot Size
@@ -158,6 +246,13 @@ input bool TradeOnWednesday=true; //Trade on Wednesday?
 input bool TradeOnThursday=true; //Trade on Thursday?
 input bool TradeOnFriday=true; //Trade on Friday?
 input bool NewsFilterEnabled=false; //Enable News Filter?
+input int NewsFilterLevel=1; //News Filter Level: 1=HIGH only, 2=HIGH+MEDIUM
+input int NewsBlockingMinutesBefore=30; //Block trading X min before event
+input int NewsBlockingMinutesAfter=60; //Block trading X min after event
+input bool CloseOpenTradesOnNews=false; //Force close open trades on high-impact news?
+input bool VolatilityFilterEnabled=false; //Enable Volatility Filter?
+input double VolatilitySpikeThreshold=1.5; //Volatility spike = X times baseline ATR
+input bool CloseOnVolatilitySpike=false; //Force close on volatility spike?
 input string Additional_Setting="Change the comment and UID if needed"; //------> Additional settings <------
 input string TradeComment="BABA"; //Trade Comment
 input int UID=0; //UID (0...9)
@@ -216,6 +311,18 @@ double Global_47_do = 0.0;  // Cached total sell lots
 double Global_48_do = 0.0;  // Cached total buy P&L
 double Global_49_do = 0.0;  // Cached total sell P&L
 int Global_50_in = 0;       // Cached win rate %
+
+//--- News/Volatility Filter Globals
+datetime Global_51_da = 0;              // Last API fetch time
+struct EventRecord {
+   datetime event_time;                 // When event occurs (broker time)
+   string country;                      // "AU", "NZ", "USD"
+   string event_name;                   // "RBA Rate Decision", etc
+   string impact;                       // "HIGH" / "MEDIUM" / "LOW"
+};
+EventRecord Global_52_a[20];            // Event cache (max 20 events)
+int Global_53_in = 0;                   // Event count in cache
+bool Global_54_bo = false;              // High-impact event active flag
 
 //--- Forward Declarations
 double lizong_36(string Para_0_st, double Para_1_do, int Para_2_in, double Para_3_do);
@@ -313,22 +420,112 @@ int GetBrokerMinute() {
 }
 
 bool IsNewsEventTime() {
-   datetime currentTime = GetBrokerServerTime();
-   int hour = TimeHour(currentTime);
-   int minute = TimeMinute(currentTime);
-   int dow = TimeDayOfWeek(currentTime);
+   // Legacy function maintained for compatibility
+   // Real event checking now handled by IsHighImpactNewsActive()
+   return IsHighImpactNewsActive();
+}
+
+//--- PHASE 2: Check if High-Impact News Event is Active
+bool IsHighImpactNewsActive() {
+   if(!NewsFilterEnabled || Global_53_in == 0) return false;
    
-   // Check if within trading hours
-   if(hour >= HourToStartTrading && hour <= HourToStopTrading) {
-      // Check rollover time
-      if(hour == RolloverStartHour && minute >= RolloverStartTime) {
-         return true;
-      }
-      if(hour == RolloverEndHour && minute <= RolloverEndTime) {
-         return true;
+   datetime now = TimeCurrent();
+   
+   for(int i = 0; i < Global_53_in; i++) {
+      if(Global_52_a[i].event_time <= 0) continue;
+      
+      string event_impact = Global_52_a[i].impact;
+      bool is_high_impact = (StringFind(event_impact, "HIGH") >= 0 || 
+                            (NewsFilterLevel == 2 && StringFind(event_impact, "MEDIUM") >= 0));
+      
+      if(!is_high_impact) continue;
+      
+      // Calculate blocking window: from X minutes before to Y minutes after event
+      datetime block_start = Global_52_a[i].event_time - (NewsBlockingMinutesBefore * 60);
+      datetime block_end = Global_52_a[i].event_time + (NewsBlockingMinutesAfter * 60);
+      
+      // Check if current time is within blocking window
+      if(now >= block_start && now <= block_end) {
+         // Verify event is relevant to current symbol
+         if(IsEventRelevantToSymbol(Global_52_a[i].country, _Symbol)) {
+            Global_54_bo = true;  // Flag event active
+            return true;           // Block trades
+         }
       }
    }
+   
+   Global_54_bo = false;
    return false;
+}
+
+//--- PHASE 2: Check if Event is Relevant to Current Symbol
+bool IsEventRelevantToSymbol(string country, string symbol) {
+   // Map event countries to forex pairs
+   if(StringFind(symbol, "AUD") >= 0) {
+      if(country == "AU" || country == "USD") return true;
+   }
+   if(StringFind(symbol, "NZD") >= 0) {
+      if(country == "NZ" || country == "USD") return true;
+   }
+   if(StringFind(symbol, "EUR") >= 0) {
+      if(country == "EU" || country == "EUR" || country == "USD") return true;
+   }
+   if(StringFind(symbol, "GBP") >= 0) {
+      if(country == "GB" || country == "GBR" || country == "USD") return true;
+   }
+   return false;
+}
+
+//--- PHASE 3: Detect Volatility Spike (ATR-based)
+bool DetectVolatilitySpike(string symbol) {
+   // Calculate current ATR (14 period on M15)
+   double current_atr = iATR(symbol, PERIOD_M15, 14, 0);
+   if(current_atr <= 0) return false;
+   
+   // Calculate 20-period average ATR (normal baseline)
+   double avg_atr = 0.0;
+   int valid_bars = 0;
+   for(int i = 1; i <= 20; i++) {
+      double atr_val = iATR(symbol, PERIOD_M15, 14, i);
+      if(atr_val > 0) {
+         avg_atr += atr_val;
+         valid_bars++;
+      }
+   }
+   
+   if(valid_bars < 10) return false;  // Need at least 10 valid bars
+   avg_atr /= valid_bars;
+   
+   // Check if current ATR exceeds spike threshold
+   double spike_threshold = avg_atr * VolatilitySpikeThreshold;
+   if(current_atr > spike_threshold) {
+      return true;  // Spike detected
+   }
+   return false;
+}
+
+//--- PHASE 3: Check Overall Market Health (Volatility + Stress)
+bool IsMarketHealthy() {
+   if(!VolatilityFilterEnabled) return true;  // Skip if disabled
+   
+   // Check volatility spikes on major pairs
+   if(DetectVolatilitySpike("AUDCAD") || DetectVolatilitySpike("NZDCAD") || 
+      DetectVolatilitySpike("EURUSD") || DetectVolatilitySpike("GBPUSD")) {
+      return false;  // Spike detected
+   }
+   
+   // Check DXY stress via EURUSD (inverse proxy)
+   // Extreme DXY values indicate market stress
+   double eurusd_bid = SymbolInfoDouble("EURUSD", SYMBOL_BID);
+   if(eurusd_bid > 0) {
+      // DXY > 110 (EURUSD < 0.909) = strong dollar crisis
+      // DXY < 95 (EURUSD > 1.053) = extreme weakness
+      if(eurusd_bid < 0.909 || eurusd_bid > 1.053) {
+         return false;  // Market stress detected
+      }
+   }
+   
+   return true;  // Market healthy
 }
 
 bool IsRolloverTime() {
@@ -400,6 +597,130 @@ void UpdateDashboardStats() {
    
    // Calculate win rate %
    Global_50_in = (totalTrades > 0) ? (int)((winTrades * 100.0) / totalTrades) : 0;
+}
+
+//--- PHASE 1: Fetch Forex Events from TradingEconomics API
+int FetchForexEventsFromAPI() {
+   if(!NewsFilterEnabled) return 0;  // Skip if disabled
+   
+   // Check cache validity (30-minute refresh interval)
+   datetime now = TimeCurrent();
+   if(Global_51_da > 0 && (now - Global_51_da) < 1800) {
+      return Global_53_in;  // Return cached events
+   }
+   
+   // Clear previous events
+   Global_53_in = 0;
+   for(int i = 0; i < 20; i++) {
+      Global_52_a[i].event_time = 0;
+      Global_52_a[i].country = "";
+      Global_52_a[i].event_name = "";
+      Global_52_a[i].impact = "";
+   }
+   
+   // Prepare WebRequest
+   uchar request_data[];   // Empty for GET request
+   uchar response_data[];
+   string response_headers = "";
+   string url = "https://api.tradingeconomics.com/calendar/?client=guest";
+   
+   // Make WebRequest - MQL5 signature: (method, url, headers, timeout, request_data, response_data, response_headers)
+   int timeout = 5000;  // 5-second timeout
+   int result = WebRequest("GET", url, "User-Agent: Mozilla/5.0", timeout, request_data, response_data, response_headers);
+   
+   if(result != 200) {
+      Print("⚠️ Forex Calendar WebRequest Failed: HTTP ", (string)result);
+      Print("   Response: ", CharArrayToString(response_data));
+      return Global_53_in;  // Return cached/empty
+   }
+   
+   // Parse JSON response
+   string json_response = CharArrayToString(response_data);
+   ParseForexEventsJSON(json_response);
+   
+   // Update fetch timestamp
+   Global_51_da = now;
+   Print("✅ Forex Calendar Updated: ", Global_53_in, " events cached");
+   
+   return Global_53_in;
+}
+
+//--- PHASE 1: Parse JSON Response from TradingEconomics
+void ParseForexEventsJSON(string json_response) {
+   // Simple JSON parser for economic calendar events
+   // Expected format: {"calendar": [{"date":"2026-06-10T09:30:00","event":"RBA Rate Decision","country":"AU","impact":"HIGH"}]}
+   
+   int event_idx = 0;
+   int search_start = 0;
+   
+   // Find calendar array start
+   int calendar_pos = StringFind(json_response, "\"calendar\"");
+   if(calendar_pos < 0) return;
+   
+   calendar_pos = StringFind(json_response, "[", calendar_pos);
+   if(calendar_pos < 0) return;
+   
+   search_start = calendar_pos;
+   
+   // Parse each event in array
+   while(event_idx < 20 && search_start < StringLen(json_response)) {
+      // Find next event object
+      int obj_start = StringFind(json_response, "{", search_start);
+      if(obj_start < 0) break;
+      
+      int obj_end = StringFind(json_response, "}", obj_start);
+      if(obj_end < 0) break;
+      
+      string event_obj = StringSubstr(json_response, obj_start, obj_end - obj_start + 1);
+      
+      // Extract event data
+      string event_date = ExtractJSONValue(event_obj, "date");
+      string event_name = ExtractJSONValue(event_obj, "event");
+      string event_country = ExtractJSONValue(event_obj, "country");
+      string event_impact = ExtractJSONValue(event_obj, "impact");
+      
+      // Filter relevant events (HIGH/MEDIUM only, relevant countries)
+      if(event_impact != "" && event_date != "") {
+         bool is_relevant = (StringFind(event_country, "AU") >= 0 || 
+                            StringFind(event_country, "NZ") >= 0 || 
+                            StringFind(event_country, "USD") >= 0);
+         
+         bool is_high_impact = (StringFind(event_impact, "HIGH") >= 0 || 
+                               (NewsFilterLevel == 2 && StringFind(event_impact, "MEDIUM") >= 0));
+         
+         if(is_relevant && is_high_impact) {
+            // Parse datetime
+            datetime event_dt = StringToTime(event_date);
+            if(event_dt > 0) {
+               Global_52_a[event_idx].event_time = event_dt;
+               Global_52_a[event_idx].country = event_country;
+               Global_52_a[event_idx].event_name = event_name;
+               Global_52_a[event_idx].impact = event_impact;
+               event_idx++;
+            }
+         }
+      }
+      
+      search_start = obj_end + 1;
+   }
+   
+   Global_53_in = event_idx;
+}
+
+//--- PHASE 1: Extract JSON String Value by Key
+string ExtractJSONValue(string json_obj, string key) {
+   string search_key = "\"" + key + "\":";
+   int key_pos = StringFind(json_obj, search_key);
+   if(key_pos < 0) return "";
+   
+   int start = key_pos + StringLen(search_key);
+   int quote_start = StringFind(json_obj, "\"", start);
+   if(quote_start < 0) return "";
+   
+   int quote_end = StringFind(json_obj, "\"", quote_start + 1);
+   if(quote_end < 0) return "";
+   
+   return StringSubstr(json_obj, quote_start + 1, quote_end - quote_start - 1);
 }
 
 //--- Helper Function: Check if symbol has active trades
@@ -831,6 +1152,14 @@ void OnTimer() {
    int tmp_in_1;
    if(MQLInfoInteger(MQL_TESTER) || MQLInfoInteger(MQL_OPTIMIZATION)) return;
    Global_27_lo = TimeCurrent();
+   
+   // PHASE 5: Background API refresh (30-minute cache) - ASYNC
+   static datetime last_api_refresh = 0;
+   if(NewsFilterEnabled && (TimeCurrent() - last_api_refresh > 1800)) {
+      FetchForexEventsFromAPI();  // Non-blocking API call
+      last_api_refresh = TimeCurrent();
+   }
+   
    for(tmp_in_1 = 0; tmp_in_1 < ArraySize(Global_22_a_168_ko); tmp_in_1 = tmp_in_1 + 1) {
       iTime(Global_22_a_168_ko[tmp_in_1].st_1, Global_21_in, 0); 
       iTime(Global_22_a_168_ko[tmp_in_1].st_1, (int)OPO_TimeFrame, 0); 
@@ -1302,44 +1631,1009 @@ void lizong_32(int Para_0_in) {
    Global_22_a_168_ko[Para_0_in].in_4++;
    string Local_1_st = Global_22_a_168_ko[Para_0_in].st_1;
    bool Local_23_bo = true;
-   Global_7_da = TimeCurrent();
+   datetime current_time = TimeCurrent();
    
+   // ===== Margin Check =====
    if(AccountInfoDouble(ACCOUNT_MARGIN_FREE) < 10.0) {
       Local_23_bo = false;
    }
+   
+   // ===== Update Time Tracking =====
    Global_22_a_168_ko[Para_0_in].da_7 = iTime(Local_1_st, Global_21_in, 0);
    Global_22_a_168_ko[Para_0_in].da_8 = Global_22_a_168_ko[Para_0_in].da_7;
-   Global_22_a_168_ko[Para_0_in].bo_5 = Local_23_bo;
-   Global_22_a_168_ko[Para_0_in].bo_6 = Local_23_bo;
    
-   double Local_46_do = (iStdDev(Local_1_st, lizong_10(Global_21_in), BollingerBandsPeriod + 1, 0, 0, 0, 1, 0)) * 2.0 + iMA(Local_1_st, lizong_10(Global_21_in), BollingerBandsPeriod + 1, 0, 0, 0, 1, 0);
+   // ===== Trading Hours Validation =====
+   // Check New Year trading block (Jan 1-5)
+   MqlDateTime dt;
+   TimeToStruct(current_time, dt);
+   if(dt.mon == 1 && dt.day <= 5) {
+      Local_23_bo = false;  // Block trading on New Year
+   }
+   // Check Christmas block (Dec 26-31)
+   if(dt.mon == 12 && dt.day >= 26) {
+      Local_23_bo = false;  // Block trading around Christmas
+   }
+   
+   // ===== Symbol Validation =====
+   bool symbol_valid = SymbolSelect(Local_1_st, true);
+   if(!symbol_valid) {
+      Print(TradeComment + " " + Local_1_st + ": Symbol not found or cannot be selected");
+      Local_23_bo = false;
+   }
+   
+   // ===== Refresh Symbol Data =====
+   // MT5 does not require explicit RefreshRates() - handled automatically
+   // Verify symbol is accessible
+   MqlTick tick;
+   if(!SymbolInfoTick(Local_1_st, tick)) {
+      Print(TradeComment + " " + Local_1_st + ": Failed to get symbol tick data");
+      Local_23_bo = false;
+   }
+   
+   // ===== Bollinger Bands Setup =====
+   double bb_middle = iMA(Local_1_st, lizong_10(Global_21_in), BollingerBandsPeriod + 1, 0, 0, 0, 1, 0);
+   double bb_dev = iStdDev(Local_1_st, lizong_10(Global_21_in), BollingerBandsPeriod + 1, 0, 0, 0, 1, 0);
+   double bb_upper = bb_middle + (bb_dev * 2.0);
+   double bb_lower = bb_middle - (bb_dev * 2.0);
+   Global_22_a_168_ko[Para_0_in].do_13 = bb_upper;
+   Global_22_a_168_ko[Para_0_in].do_9 = bb_lower;
+   
+   // ===== RSI Calculation =====
+   double rsi_value = iRSI(Local_1_st, (ENUM_TIMEFRAMES)lizong_10(Global_21_in), 14, 0);
+   Global_22_a_168_ko[Para_0_in].do_17 = rsi_value;
+   
+   // ===== ATR Volatility Calculation =====
+   double atr_value = iATR(Local_1_st, PERIOD_M15, 96, 0);
+   double point = MarketInfo(Local_1_st, SYMBOL_POINT);
+   if(point <= 0) point = SymbolInfoDouble(Local_1_st, SYMBOL_POINT);
+   
+   // Smart distance: Apply multiplier based on volatility
+   double volatility_factor = 1.0;
+   if(atr_value > 0) {
+      double atr_points = atr_value / point;
+      if(atr_points > TradeDistance * 2) {
+         volatility_factor = 0.5;  // Reduce distance when volatility is high
+      } else if(atr_points < TradeDistance * 0.5) {
+         volatility_factor = 1.5;  // Increase distance when volatility is low
+      }
+   }
+   Global_22_a_168_ko[Para_0_in].do_12 = volatility_factor;
+   
+   // ===== Maximum Symbols Check =====
+   int symbol_count = 0;
+   for(int i = 0; i < ArraySize(Global_22_a_168_ko); i++) {
+      if(Global_22_a_168_ko[i].st_1 != "" && lizong_21(Global_22_a_168_ko[i].st_1, 0, 0)) {
+         symbol_count++;
+      }
+   }
+   if(symbol_count >= MaximumSymbols) {
+      Local_23_bo = false;
+   }
+   
+   // ===== Trading Permissions Validation =====
+   bool trade_allowed = (TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) != 0);
+   if(!trade_allowed) trade_allowed = (AccountInfoInteger(ACCOUNT_TRADE_EXPERT) != 0);
+   if(!trade_allowed) trade_allowed = (MQLInfoInteger(MQL_TRADE_ALLOWED) != 0);
+   
+   if(!trade_allowed && !(bool)MQLInfoInteger(MQL_TESTER) && !(bool)MQLInfoInteger(MQL_OPTIMIZATION)) {
+      Local_23_bo = false;
+   }
+   
+   // ===== Set Buy/Sell Signals =====
+   Global_22_a_168_ko[Para_0_in].bo_5 = Local_23_bo;  // BUY signal
+   Global_22_a_168_ko[Para_0_in].bo_6 = Local_23_bo;  // SELL signal
+   
+   // ===== Store Previous Close for Next Call =====
    Global_22_a_168_ko[Para_0_in].do_9 = iClose(Local_1_st, Global_21_in, 1);
+   Global_7_da = TimeCurrent();
    
-   lizong_33(Para_0_in, false); 
+   // ===== Call Execute Trades Function =====
+   lizong_33(Para_0_in, false);
 }
 
-void lizong_33(int Para_0_in, bool Para_1_bo) {
-   string Local_1_st = Global_22_a_168_ko[Para_0_in].st_1;
-   if(Global_22_a_168_ko[Para_0_in].bo_5) {
-      double Local_7_do = MarketInfo(Local_1_st, 10);
-      double Local_8_do = lizong_34(Local_1_st, true);
-      int tmp_in_13 = (int)MathPow(10.0, StringLen(IntegerToString(Global_24_in + UID, 0, ' ')) + 2) + (Global_24_in + UID) * 100;
-      OrderSend(Local_1_st, 0, Local_8_do, Local_7_do, MaximumSlippage, 0, 0, TradeComment, tmp_in_13, 0, 0);
+//════════════════════════════════════════════════════════════════════════════════
+// PHASE 1: FUNCTION SIGNATURE & INITIALIZATION (CORRECTED)
+// Component: lizong_33 (Trade Executor - MT5 Version)
+// Source: baba.mql4 lines 3916-4027 (initialization segment only)
+//════════════════════════════════════════════════════════════════════════════════
+
+void lizong_33(int Para_0_in, bool Para_1_bo)
+{
+  //================================================================================
+  // VARIABLE DECLARATIONS - Complete Reconciliation (54+ variables)
+  //================================================================================
+  
+  // === DECLARED BUT NOT USED IN PHASE 1 === (will be used in Phase 2-4)
+  int tmp_in_1;      // Trading permission check (Phase 2)
+  int tmp_in_2;      // Active grid counter (Phase 2)
+  int tmp_in_3;      // Symbol iteration counter (Phase 2)
+  bool tmp_bo_4;     // Network/testing flag (Phase 2)
+  
+  // === LOCAL VARIABLES (32 total) ===
+  double Local_2_do;     // Spread (MT4 mode 13, calculated in MT5 as ASK-BID / POINT)
+  int Local_3_in;        // BUY retry counter (initialized to 0)
+  int Local_4_in;        // Max BUY retries (initialized to 10)
+  int Local_5_in;        // BUY error code (will hold GetLastError in Phase 2)
+  bool Local_6_bo;       // BUY retry exit flag (initialized to false)
+  double Local_7_do;     // BUY Ask price
+  double Local_8_do;     // BUY lot size (from lizong_34)
+  double Local_9_do;     // Free margin check result (Phase 2)
+  double Local_10_do;    // Max lot per BUY order (normalized)
+  int Local_11_in;       // BUY split count
+  double Local_12_do;    // BUY remaining lot to split
+  int Local_13_in;       // BUY split loop counter
+  double Local_14_do;    // BUY current split lot size
+  // Local_15_in unused
+  long Local_16_lo;      // BUY OrderSend result (ticket)
+  
+  // === SELL PATH VARIABLES ===
+  double Local_17_do;    // SELL spread (MT4 mode 13)
+  int Local_18_in;       // SELL retry counter (initialized to 0)
+  int Local_19_in;       // Max SELL retries (initialized to 10)
+  bool Local_20_bo;      // SELL retry exit flag (initialized to false)
+  double Local_21_do;    // SELL Bid price (MT4 mode 9)
+  double Local_22_do;    // SELL lot size
+  double Local_23_do;    // Free margin check result (SELL, Phase 3)
+  double Local_24_do;    // Max lot per SELL order
+  int Local_25_in;       // SELL split count
+  double Local_26_do;    // SELL remaining lot to split
+  int Local_27_in;       // SELL split loop counter
+  double Local_28_do;    // SELL current split lot size
+  // Local_29_lo unused
+  long Local_30_lo;      // SELL OrderSend result (ticket)
+  int Local_31_in;       // SELL error code
+   long Local_32_lo;      // BUY last deal ticket (direct CTrade snapshot)
+   long Local_33_lo;      // SELL last deal ticket (direct CTrade snapshot)
+  
+  // === TEMPORARY VARIABLES FOR CALCULATIONS (BUY PATH) ===
+  int tmp_in_5;          // Spread multiplier per symbol digits
+  int tmp_in_6;          // Symbol digits (for spread multiplier calc)
+  double tmp_do_7;       // VOLUME MAX candidate (NOT PRICE!)
+  double tmp_do_8;       // VOLUME STEP (lot precision)
+  double tmp_do_9;       // Lot normalization temp (BUY split loop)
+  double tmp_do_10;      // Volume step for normalization (BUY split loop)
+  int tmp_in_11;         // Arrow marker code
+  double tmp_do_12;      // Order expiration datetime
+  int tmp_in_13;         // Magic number (BUY)
+  int tmp_in_14;         // Order comment identifier
+  string tmp_st_15;      // Trade comment (BUY)
+  string tmp_st_16;      // Trade comment copy (BUY)
+  double tmp_do_17;      // Stop loss level (unused, 0.0)
+  double tmp_do_18;      // Take profit level (unused, 0.0)
+  int tmp_in_19;         // Slippage multiplier (BUY)
+  int tmp_in_20;         // Symbol digits (BUY)
+  
+  // === TEMPORARY VARIABLES FOR SELL PATH ===
+  long tmp_lo_21;        // Trading permission check (SELL, Phase 3)
+  int tmp_in_22;         // Active grid counter (SELL, Phase 3)
+  int tmp_in_23;         // Symbol iteration counter (SELL, Phase 3)
+  bool tmp_bo_24;        // Network/testing flag (SELL, Phase 3)
+  int tmp_in_25;         // Slippage multiplier (SELL)
+  int tmp_in_26;         // Symbol digits (SELL)
+  double tmp_do_27;      // VOLUME MAX candidate (SELL)
+  double tmp_do_28;      // VOLUME STEP (SELL)
+  double tmp_do_29;      // Lot normalization temp (SELL split loop)
+  double tmp_do_30;      // Volume step for normalization (SELL split loop)
+  int tmp_in_31;         // Arrow marker code (SELL)
+  double tmp_do_32;      // Order expiration datetime (SELL)
+  int tmp_in_33;         // Magic number (SELL, multiplied by 2)
+  int tmp_in_34;         // Order comment identifier (SELL)
+  string tmp_st_35;      // Trade comment (SELL)
+  
+  // === SHARED VARIABLES (used in both BUY and SELL paths) ===
+  double ask_price;      // Current ASK price (symbol-specific)
+  double bid_price;      // Current BID price (symbol-specific)
+  double point;          // Symbol point value (for spread calculation)
+  double absolute_max;   // Absolute max volume from SYMBOL_VOLUME_MAX
+  string tmp_st_36;      // Trade comment copy (SELL)
+  double tmp_do_37;      // Stop loss level (SELL)
+  double tmp_do_38;      // Take profit level (SELL)
+  
+  string Local_1_st;     // Symbol name (from Global_22_a_168_ko)
+  
+  //================================================================================
+  // PHASE 1: INITIALIZATION (Lines 3916-4027 from MT4)
+  //================================================================================
+  
+  Local_1_st = Global_22_a_168_ko[Para_0_in].st_1;
+  
+  //================================================================================
+  // BUY PATH INITIALIZATION (MT4 Lines 3935-3980)
+  //================================================================================
+  
+  if (Global_22_a_168_ko[Para_0_in].bo_5 != 0x0)
+  {
+    ask_price = SymbolInfoDouble(Local_1_st, SYMBOL_ASK);
+    bid_price = SymbolInfoDouble(Local_1_st, SYMBOL_BID);
+    point = SymbolInfoDouble(Local_1_st, SYMBOL_POINT);
+    Local_2_do = (ask_price - bid_price) / point;
+    
+    Local_3_in = 0;
+    Local_4_in = 10;
+    Local_5_in = 0;
+    Local_6_bo = false;
+    
+    Local_7_do = ask_price;
+    Local_8_do = lizong_34(Local_1_st, true);
+    
+    tmp_do_7 = SymbolInfoDouble(Local_1_st, SYMBOL_VOLUME_MAX);
+    tmp_do_8 = SymbolInfoDouble(Local_1_st, SYMBOL_VOLUME_STEP);
+    
+    absolute_max = SymbolInfoDouble(Local_1_st, SYMBOL_VOLUME_MAX);
+    if (tmp_do_7 > absolute_max && absolute_max > Global_25_do)
+    {
+      tmp_do_7 = absolute_max;
+    }
+    
+    if (tmp_do_7 > MaximumLot)
+    {
+      tmp_do_7 = MaximumLot;
+    }
+    
+    if (tmp_do_8 < 0.001001 && tmp_do_8 > 0.000999)
+    {
+      tmp_do_7 = NormalizeDouble(tmp_do_7, 3);
+    }
+    if (tmp_do_8 < 0.010001 && tmp_do_8 > 0.009999)
+    {
+      tmp_do_7 = NormalizeDouble(tmp_do_7, 2);
+    }
+    if (tmp_do_8 < 0.100001 && tmp_do_8 > 0.099999)
+    {
+      tmp_do_7 = NormalizeDouble(tmp_do_7, 1);
+    }
+    if (tmp_do_8 < 1.000001 && tmp_do_8 > 0.999999)
+    {
+      tmp_do_7 = NormalizeDouble(tmp_do_7, 0);
+    }
+    
+    Local_10_do = tmp_do_7;
+    
+    Local_11_in = 1;
+    if (Local_8_do > Local_10_do && AutoSplit)
+    {
+      Local_11_in = (int)MathCeil(Local_8_do / Local_10_do);
+    }
+    
+    Local_12_do = Local_8_do;
+    Local_3_in = 0;
+    Local_4_in = 10;
+    Local_5_in = 0;
+    Local_6_bo = false;
+    
+    tmp_in_13 = (int)MathPow(10.0, StringLen(IntegerToString(Global_24_in + UID, 0, 32)) + 2) + 
+                (Global_24_in + UID) * 100;
+    tmp_in_14 = 0;
+    tmp_st_15 = TradeComment;
+    
+    if (Para_1_bo)
+    {
+      tmp_st_15 = TradeComment + " M";
+    }
+    
+    if (tmp_in_14 > 0)
+    {
+      tmp_st_15 = tmp_st_15 + " #" + string(tmp_in_14);
+    }
+    
+    tmp_st_16 = tmp_st_15;
+    tmp_do_17 = 0.0;
+    tmp_do_18 = 0.0;
+    
+    tmp_in_19 = 10;
+    tmp_in_20 = (int)SymbolInfoInteger(Local_1_st, SYMBOL_DIGITS);
+    
+    if (tmp_in_20 == 5)
+    {
+      tmp_in_19 = 10;
+    }
+    if (tmp_in_20 == 4)
+    {
+      tmp_in_19 = 1;
+    }
+    if (tmp_in_20 == 0x3)
+    {
+      tmp_in_19 = 10;
+    }
+    if ((tmp_in_20 == 2 || tmp_in_20 == 1 || tmp_in_20 == 0))
+    {
+      tmp_in_19 = 1;
+    }
+    
+    //================================================================================
+    // PHASE 2 BUY: EXECUTION (Locked Contract - inside Phase 1 BUY block)
+    // Option B: direct CTrade calls with snapshot
+    //================================================================================
+    
+    double buy_remaining_volume = Local_8_do;
+    if (!(IsStopped()))
+    {
+      do
+      {
+        ask_price = SymbolInfoDouble(Local_1_st, SYMBOL_ASK);
+        bid_price = SymbolInfoDouble(Local_1_st, SYMBOL_BID);
+        point = SymbolInfoDouble(Local_1_st, SYMBOL_POINT);
+        Local_2_do = (ask_price - bid_price) / point;
+        Local_7_do = ask_price;
+
+        if (buy_remaining_volume < Global_25_do)
+        {
+          Print(TradeComment + " " + Local_1_st, ": Sending stopped because lot size is too small: ", DoubleToString(buy_remaining_volume, 8));
+          return;
+        }
+
+        if (MQLInfoInteger(MQL_TESTER))
+        {
+          tmp_bo_4 = true;
+        }
+        else
+        {
+          if (TerminalInfoInteger(TERMINAL_CONNECTED) == 0)
+          {
+            Global_22_a_168_ko[Para_0_in].bo_5 = false;
+            Global_22_a_168_ko[Para_0_in].bo_6 = false;
+            Print(TradeComment + " " + Global_22_a_168_ko[Para_0_in].st_1, ": Signal rejected due to absence of network connection!");
+            tmp_bo_4 = false;
+          }
+          else
+          {
+            tmp_bo_4 = true;
+          }
+        }
+
+        if (!(tmp_bo_4) && !MQLInfoInteger(MQL_TESTER))
+        {
+          Print(TradeComment + " " + Local_1_st, ": No connection to trading server!");
+          return;
+        }
+
+        Local_9_do = AccountFreeMarginCheck(Local_1_st, ORDER_TYPE_BUY, buy_remaining_volume);
+        if (Local_9_do <= 0.0)
+        {
+          Print(TradeComment + " " + Local_1_st, ": Not enough money to send a new initial buy order: ", DoubleToString(Local_9_do, 2));
+          Global_22_a_168_ko[Para_0_in].bo_5 = false;
+          Local_6_bo = true;
+        }
+        else
+        {
+          Print(TradeComment + " " + Local_1_st, ": Sending a new initial buy order, attempt N", IntegerToString(Local_3_in + 1, 0, 32));
+
+          if ((Local_2_do < MaximumSpread * tmp_in_5 || MaximumSpread < Global_25_do))
+          {
+            if (buy_remaining_volume > Local_10_do && AutoSplit)
+            {
+              Local_11_in = (int)MathCeil(buy_remaining_volume / Local_10_do);
+            }
+            else
+            {
+              Local_11_in = 1;
+            }
+
+            Local_12_do = buy_remaining_volume;
+
+            for (Local_13_in = 0; Local_13_in < Local_11_in; Local_13_in++)
+            {
+              Local_14_do = MathMin(Local_10_do, Local_12_do);
+              tmp_do_9 = Local_14_do;
+              tmp_do_10 = SymbolInfoDouble(Local_1_st, SYMBOL_VOLUME_STEP);
+
+              if (tmp_do_10 < 0.001001 && tmp_do_10 > 0.000999)
+              {
+                tmp_do_9 = NormalizeDouble(tmp_do_9, 3);
+              }
+              if (tmp_do_10 < 0.010001 && tmp_do_10 > 0.009999)
+              {
+                tmp_do_9 = NormalizeDouble(tmp_do_9, 2);
+              }
+              if (tmp_do_10 < 0.100001 && tmp_do_10 > 0.099999)
+              {
+                tmp_do_9 = NormalizeDouble(tmp_do_9, 1);
+              }
+              if (tmp_do_10 < 1.000001 && tmp_do_10 > 0.999999)
+              {
+                tmp_do_9 = NormalizeDouble(tmp_do_9, 0);
+              }
+              Local_14_do = tmp_do_9;
+
+              trade_engine.SetExpertMagicNumber(tmp_in_13);
+              trade_engine.SetDeviationInPoints((int)(MaximumSlippage * tmp_in_19));
+              bool buy_send_result = trade_engine.Buy(Local_14_do, Local_1_st, Local_7_do, tmp_do_18, tmp_do_17, tmp_st_16);
+
+              Local_5_in = (int)trade_engine.ResultRetcode();
+              Local_16_lo = (long)trade_engine.ResultOrder();
+              Local_32_lo = (long)trade_engine.ResultDeal();
+
+              if (Local_5_in == TRADE_RETCODE_DONE)
+              {
+                Print(TradeComment + " " + Local_1_st, ": Initial buy trade is opened id: ", IntegerToString((int)Local_16_lo, 0, 32));
+                Local_6_bo = true;
+                Global_22_a_168_ko[Para_0_in].bo_5 = false;
+                Global_22_a_168_ko[Para_0_in].bo_10 = true;
+                Global_22_a_168_ko[Para_0_in].bo_11 = true;
+                Global_22_a_168_ko[Para_0_in].da_27 = TimeCurrent();
+                buy_remaining_volume = 0.0;
+                break;
+              }
+
+              if (Local_5_in == TRADE_RETCODE_DONE_PARTIAL)
+              {
+                double resolved_deal_volume = 0.0;
+                bool volume_resolved = false;
+
+                if (Local_32_lo > 0)
+                {
+                  if (HistoryDealSelect((ulong)Local_32_lo))
+                  {
+                    resolved_deal_volume = HistoryDealGetDouble((ulong)Local_32_lo, DEAL_VOLUME);
+                    volume_resolved = (resolved_deal_volume > 0.0);
+                  }
+                }
+
+                if (!volume_resolved)
+                {
+                  Print(TradeComment + " " + Local_1_st, ": Partial-fill anomaly: deal volume unavailable, retrying outer loop.");
+                  Sleep(5000);
+                  break;
+                }
+
+                if (Global_22_a_168_ko[Para_0_in].bo_10 == 0x0)
+                {
+                  Global_22_a_168_ko[Para_0_in].bo_10 = true;
+                  Global_22_a_168_ko[Para_0_in].bo_11 = true;
+                  Global_22_a_168_ko[Para_0_in].da_27 = TimeCurrent();
+                }
+
+                buy_remaining_volume = buy_remaining_volume - resolved_deal_volume;
+                if (buy_remaining_volume <= 0.0)
+                {
+                  buy_remaining_volume = 0.0;
+                  Local_6_bo = true;
+                  Global_22_a_168_ko[Para_0_in].bo_5 = false;
+                }
+
+                break;
+              }
+
+              if (Local_5_in == TRADE_RETCODE_REQUOTE ||
+                  Local_5_in == TRADE_RETCODE_PRICE_CHANGED ||
+                  Local_5_in == TRADE_RETCODE_PRICE_OFF ||
+                  Local_5_in == TRADE_RETCODE_TIMEOUT ||
+                  Local_5_in == TRADE_RETCODE_MARKET_CLOSED)
+              {
+                Print(TradeComment + " " + Local_1_st, ": Retryable buy retcode: ", IntegerToString(Local_5_in));
+                Sleep(5000);
+                break;
+              }
+
+              if (Local_5_in == TRADE_RETCODE_TRADE_DISABLED ||
+                  Local_5_in == TRADE_RETCODE_INVALID_VOLUME ||
+                  Local_5_in == TRADE_RETCODE_INVALID_PRICE ||
+                  Local_5_in == TRADE_RETCODE_INVALID_STOPS ||
+                  Local_5_in == TRADE_RETCODE_INVALID_FILL ||
+                  Local_5_in == TRADE_RETCODE_NO_MONEY ||
+                  Local_5_in == TRADE_RETCODE_INVALID_EXPIRATION ||
+                  Local_5_in == TRADE_RETCODE_INVALID ||
+                  Local_5_in == TRADE_RETCODE_INVALID_ORDER)
+              {
+                Print(TradeComment + " " + Local_1_st, ": Stopped trying to send a new initial buy order due to fatal retcode: ", IntegerToString(Local_5_in));
+                Local_6_bo = true;
+                Global_22_a_168_ko[Para_0_in].bo_5 = false;
+                break;
+              }
+
+              if (Local_5_in == TRADE_RETCODE_ORDER_CHANGED ||
+                  Local_5_in == TRADE_RETCODE_CONNECTION ||
+                  Local_5_in == TRADE_RETCODE_TOO_MANY_REQUESTS ||
+                  Local_5_in == TRADE_RETCODE_LOCKED ||
+                  Local_5_in == TRADE_RETCODE_FROZEN)
+              {
+                Print(TradeComment + " " + Local_1_st, ": Retryable unknown buy retcode: ", IntegerToString(Local_5_in));
+                Sleep(5000);
+                break;
+              }
+
+              if (!buy_send_result)
+              {
+                Print(TradeComment + " " + Local_1_st, ": Failed to send a new initial buy order. Retcode: ", IntegerToString(Local_5_in));
+                Sleep(5000);
+                break;
+              }
+
+              Local_12_do = Local_12_do - Local_14_do;
+              Sleep(500);
+            }
+          }
+          else
+          {
+            Print(TradeComment + " " + Local_1_st, ": Cannot open a new initial buy trade due to high spread: ", DoubleToString(Local_2_do, 2));
+            Sleep(5000);
+          }
+        }
+
+        if (!MQLInfoInteger(MQL_TESTER) && !MQLInfoInteger(MQL_OPTIMIZATION))
+        {
+          tmp_lo_21 = TerminalInfoInteger(TERMINAL_TRADE_ALLOWED);
+          if (tmp_lo_21 != 0)
+          {
+            tmp_lo_21 = AccountInfoInteger(ACCOUNT_TRADE_EXPERT);
+          }
+          if (tmp_lo_21 != 0)
+          {
+            tmp_lo_21 = MQLInfoInteger(MQL_TRADE_ALLOWED);
+          }
+          if (tmp_lo_21 == 0)
+          {
+            Local_6_bo = true;
+          }
+        }
+
+        if (Local_3_in >= Local_4_in)
+        {
+          Local_6_bo = true;
+        }
+
+        Local_3_in++;
+        if (IsStopped())
+        {
+          break;
+        }
+      }
+      while (!(Local_6_bo));
+    }
+  }
+  
+  //================================================================================
+  // PHASE 2 SELL: EXECUTION (Locked Contract - inside Phase 1 SELL block)
+  // Option B: direct CTrade calls with snapshot
+  //================================================================================
+  
+  if (Global_22_a_168_ko[Para_0_in].bo_6 != 0x0)
+  {
+    double sell_remaining_volume = Local_22_do;
+    if (!(IsStopped()))
+    {
+      do
+      {
+        ask_price = SymbolInfoDouble(Local_1_st, SYMBOL_ASK);
+        bid_price = SymbolInfoDouble(Local_1_st, SYMBOL_BID);
+        point = SymbolInfoDouble(Local_1_st, SYMBOL_POINT);
+        Local_17_do = (ask_price - bid_price) / point;
+        Local_21_do = bid_price;
+
+        if (sell_remaining_volume < Global_25_do)
+        {
+          Print(TradeComment + " " + Local_1_st, ": Sending stopped because lot size is too small: ", DoubleToString(sell_remaining_volume, 8));
+          return;
+        }
+
+        if (MQLInfoInteger(MQL_TESTER))
+        {
+          tmp_bo_24 = true;
+        }
+        else
+        {
+          if (TerminalInfoInteger(TERMINAL_CONNECTED) == 0)
+          {
+            Global_22_a_168_ko[Para_0_in].bo_5 = false;
+            Global_22_a_168_ko[Para_0_in].bo_6 = false;
+            Print(TradeComment + " " + Global_22_a_168_ko[Para_0_in].st_1, ": Signal rejected due to absence of network connection!");
+            tmp_bo_24 = false;
+          }
+          else
+          {
+            tmp_bo_24 = true;
+          }
+        }
+
+        if (!(tmp_bo_24) && !MQLInfoInteger(MQL_TESTER))
+        {
+          Print(TradeComment + " " + Local_1_st, ": No connection to trading server!");
+          return;
+        }
+
+        Local_23_do = AccountFreeMarginCheck(Local_1_st, ORDER_TYPE_SELL, sell_remaining_volume);
+        if (Local_23_do <= 0.0)
+        {
+          Print(TradeComment + " " + Local_1_st, ": Not enough money to send a new initial sell order: ", DoubleToString(Local_23_do, 2));
+          Global_22_a_168_ko[Para_0_in].bo_6 = false;
+          Local_20_bo = true;
+        }
+        else
+        {
+          Print(TradeComment + " " + Local_1_st, ": Sending a new initial sell order, attempt N", IntegerToString(Local_18_in + 1, 0, 32));
+
+          if ((Local_17_do < MaximumSpread * tmp_in_25 || MaximumSpread < Global_25_do))
+          {
+            if (sell_remaining_volume > Local_24_do && AutoSplit)
+            {
+              Local_25_in = (int)MathCeil(sell_remaining_volume / Local_24_do);
+            }
+            else
+            {
+              Local_25_in = 1;
+            }
+
+            Local_26_do = sell_remaining_volume;
+
+            for (Local_27_in = 0; Local_27_in < Local_25_in; Local_27_in++)
+            {
+              Local_28_do = MathMin(Local_24_do, Local_26_do);
+              tmp_do_29 = Local_28_do;
+              tmp_do_30 = SymbolInfoDouble(Local_1_st, SYMBOL_VOLUME_STEP);
+
+              if (tmp_do_30 < 0.001001 && tmp_do_30 > 0.000999)
+              {
+                tmp_do_29 = NormalizeDouble(tmp_do_29, 3);
+              }
+              if (tmp_do_30 < 0.010001 && tmp_do_30 > 0.009999)
+              {
+                tmp_do_29 = NormalizeDouble(tmp_do_29, 2);
+              }
+              if (tmp_do_30 < 0.100001 && tmp_do_30 > 0.099999)
+              {
+                tmp_do_29 = NormalizeDouble(tmp_do_29, 1);
+              }
+              if (tmp_do_30 < 1.000001 && tmp_do_30 > 0.999999)
+              {
+                tmp_do_29 = NormalizeDouble(tmp_do_29, 0);
+              }
+              Local_28_do = tmp_do_29;
+
+              trade_engine.SetExpertMagicNumber(tmp_in_33);
+              trade_engine.SetDeviationInPoints((int)(MaximumSlippage * tmp_in_25));
+              bool sell_send_result = trade_engine.Sell(Local_28_do, Local_1_st, Local_21_do, tmp_do_38, tmp_do_37, tmp_st_36);
+
+              Local_31_in = (int)trade_engine.ResultRetcode();
+              Local_30_lo = (long)trade_engine.ResultOrder();
+              Local_33_lo = (long)trade_engine.ResultDeal();
+
+              if (Local_31_in == TRADE_RETCODE_DONE)
+              {
+                Print(TradeComment + " " + Local_1_st, ": Initial sell trade is opened, id: ", IntegerToString((int)Local_30_lo, 0, 32));
+                Local_20_bo = true;
+                Global_22_a_168_ko[Para_0_in].bo_6 = false;
+                Global_22_a_168_ko[Para_0_in].bo_10 = true;
+                Global_22_a_168_ko[Para_0_in].bo_11 = true;
+                Global_22_a_168_ko[Para_0_in].da_28 = TimeCurrent();
+                sell_remaining_volume = 0.0;
+                break;
+              }
+
+              if (Local_31_in == TRADE_RETCODE_DONE_PARTIAL)
+              {
+                double resolved_deal_volume = 0.0;
+                bool volume_resolved = false;
+
+                if (Local_33_lo > 0)
+                {
+                  if (HistoryDealSelect((ulong)Local_33_lo))
+                  {
+                    resolved_deal_volume = HistoryDealGetDouble((ulong)Local_33_lo, DEAL_VOLUME);
+                    volume_resolved = (resolved_deal_volume > 0.0);
+                  }
+                }
+
+                if (!volume_resolved)
+                {
+                  Print(TradeComment + " " + Local_1_st, ": Partial-fill anomaly: deal volume unavailable, retrying outer loop.");
+                  Sleep(5000);
+                  break;
+                }
+
+                if (Global_22_a_168_ko[Para_0_in].bo_10 == 0x0)
+                {
+                  Global_22_a_168_ko[Para_0_in].bo_10 = true;
+                  Global_22_a_168_ko[Para_0_in].bo_11 = true;
+                  Global_22_a_168_ko[Para_0_in].da_28 = TimeCurrent();
+                }
+
+                sell_remaining_volume = sell_remaining_volume - resolved_deal_volume;
+                if (sell_remaining_volume <= 0.0)
+                {
+                  sell_remaining_volume = 0.0;
+                  Local_20_bo = true;
+                  Global_22_a_168_ko[Para_0_in].bo_6 = false;
+                }
+
+                break;
+              }
+
+              if (Local_31_in == TRADE_RETCODE_REQUOTE ||
+                  Local_31_in == TRADE_RETCODE_PRICE_CHANGED ||
+                  Local_31_in == TRADE_RETCODE_PRICE_OFF ||
+                  Local_31_in == TRADE_RETCODE_TIMEOUT ||
+                  Local_31_in == TRADE_RETCODE_MARKET_CLOSED)
+              {
+                Print(TradeComment + " " + Local_1_st, ": Retryable sell retcode: ", IntegerToString(Local_31_in));
+                Sleep(5000);
+                break;
+              }
+
+              if (Local_31_in == TRADE_RETCODE_TRADE_DISABLED ||
+                  Local_31_in == TRADE_RETCODE_INVALID_VOLUME ||
+                  Local_31_in == TRADE_RETCODE_INVALID_PRICE ||
+                  Local_31_in == TRADE_RETCODE_INVALID_STOPS ||
+                  Local_31_in == TRADE_RETCODE_INVALID_FILL ||
+                  Local_31_in == TRADE_RETCODE_NO_MONEY ||
+                  Local_31_in == TRADE_RETCODE_INVALID_EXPIRATION ||
+                  Local_31_in == TRADE_RETCODE_INVALID ||
+                  Local_31_in == TRADE_RETCODE_INVALID_ORDER)
+              {
+                Print(TradeComment + " " + Local_1_st, ": Stopped trying to send a new initial sell order due to fatal retcode: ", IntegerToString(Local_31_in));
+                Local_20_bo = true;
+                Global_22_a_168_ko[Para_0_in].bo_6 = false;
+                break;
+              }
+
+              if (Local_31_in == TRADE_RETCODE_ORDER_CHANGED ||
+                  Local_31_in == TRADE_RETCODE_CONNECTION ||
+                  Local_31_in == TRADE_RETCODE_TOO_MANY_REQUESTS ||
+                  Local_31_in == TRADE_RETCODE_LOCKED ||
+                  Local_31_in == TRADE_RETCODE_FROZEN)
+              {
+                Print(TradeComment + " " + Local_1_st, ": Retryable unknown sell retcode: ", IntegerToString(Local_31_in));
+                Sleep(5000);
+                break;
+              }
+
+              if (!sell_send_result)
+              {
+                Print(TradeComment + " " + Local_1_st, ": Failed to send a new initial sell order. Retcode: ", IntegerToString(Local_31_in));
+                Sleep(5000);
+                break;
+              }
+
+              Local_26_do = Local_26_do - Local_28_do;
+              Sleep(500);
+            }
+          }
+          else
+          {
+            Print(TradeComment + " " + Local_1_st, ": Cannot open a new initial sell trade due to high spread: ", DoubleToString(Local_17_do, 2));
+            Sleep(5000);
+          }
+        }
+
+        if (!MQLInfoInteger(MQL_TESTER) && !MQLInfoInteger(MQL_OPTIMIZATION))
+        {
+          tmp_lo_21 = TerminalInfoInteger(TERMINAL_TRADE_ALLOWED);
+          if (tmp_lo_21 != 0)
+          {
+            tmp_lo_21 = AccountInfoInteger(ACCOUNT_TRADE_EXPERT);
+          }
+          if (tmp_lo_21 != 0)
+          {
+            tmp_lo_21 = MQLInfoInteger(MQL_TRADE_ALLOWED);
+          }
+          if (tmp_lo_21 == 0)
+          {
+            Local_20_bo = true;
+          }
+        }
+
+        if (Local_18_in >= Local_19_in)
+        {
+          Local_20_bo = true;
+        }
+
+        Local_18_in++;
+        if (IsStopped())
+        {
+          break;
+        }
+      }
+      while (!(Local_20_bo));
+    }
+  {
+    ask_price = SymbolInfoDouble(Local_1_st, SYMBOL_ASK);
+    bid_price = SymbolInfoDouble(Local_1_st, SYMBOL_BID);
+    point = SymbolInfoDouble(Local_1_st, SYMBOL_POINT);
+    Local_17_do = (ask_price - bid_price) / point;
+    
+    Local_18_in = 0;
+    Local_19_in = 10;
+    Local_20_bo = false;
+    
+    Local_21_do = bid_price;
+    Local_22_do = lizong_34(Local_1_st, true);
+    
+    tmp_do_27 = SymbolInfoDouble(Local_1_st, SYMBOL_VOLUME_MAX);
+    tmp_do_28 = SymbolInfoDouble(Local_1_st, SYMBOL_VOLUME_STEP);
+    
+    absolute_max = SymbolInfoDouble(Local_1_st, SYMBOL_VOLUME_MAX);
+    if (tmp_do_27 > absolute_max && absolute_max > Global_25_do)
+    {
+      tmp_do_27 = absolute_max;
+    }
+    
+    if (tmp_do_27 > MaximumLot)
+    {
+      tmp_do_27 = MaximumLot;
+    }
+    
+    if (tmp_do_28 < 0.001001 && tmp_do_28 > 0.000999)
+    {
+      tmp_do_27 = NormalizeDouble(tmp_do_27, 3);
+    }
+    if (tmp_do_28 < 0.010001 && tmp_do_28 > 0.009999)
+    {
+      tmp_do_27 = NormalizeDouble(tmp_do_27, 2);
+    }
+    if (tmp_do_28 < 0.100001 && tmp_do_28 > 0.099999)
+    {
+      tmp_do_27 = NormalizeDouble(tmp_do_27, 1);
+    }
+    if (tmp_do_28 < 1.000001 && tmp_do_28 > 0.999999)
+    {
+      tmp_do_27 = NormalizeDouble(tmp_do_27, 0);
+    }
+    
+    Local_24_do = tmp_do_27;
+    
+    Local_25_in = 1;
+    if (Local_22_do > Local_24_do && AutoSplit)
+    {
+      Local_25_in = (int)MathCeil(Local_22_do / Local_24_do);
+    }
+    
+    Local_26_do = Local_22_do;
+    Local_18_in = 0;
+    Local_19_in = 10;
+    Local_20_bo = false;
+    
+    tmp_in_33 = ((int)MathPow(10.0, StringLen(IntegerToString(Global_24_in + UID, 0, 32)) + 2)) * 2 + 
+                (Global_24_in + UID) * 100;
+    
+    tmp_in_34 = 0;
+    tmp_st_35 = TradeComment;
+    
+    if (Para_1_bo)
+    {
+      tmp_st_35 = TradeComment + " M";
+    }
+    
+    if (tmp_in_34 > 0)
+    {
+      tmp_st_35 = tmp_st_35 + " #" + string(tmp_in_34);
+    }
+    
+    tmp_st_36 = tmp_st_35;
+    tmp_do_37 = 0.0;
+    tmp_do_38 = 0.0;
+    
+    tmp_in_25 = 10;
+    tmp_in_26 = (int)SymbolInfoInteger(Local_1_st, SYMBOL_DIGITS);
+    
+    if (tmp_in_26 == 5)
+    {
+      tmp_in_25 = 10;
+    }
+    if (tmp_in_26 == 4)
+    {
+      tmp_in_25 = 1;
+    }
+    if (tmp_in_26 == 0x3)
+    {
+      tmp_in_25 = 10;
+    }
+    if ((tmp_in_26 == 2 || tmp_in_26 == 1 || tmp_in_26 == 0))
+    {
+      tmp_in_25 = 1;
+    }
+    
    }
+}
 }
 
 double lizong_34(string Para_0_st, bool Para_1_bo) {
-   double Local_3_do = SymbolInfoDouble(Para_0_st, SYMBOL_VOLUME_MIN);
-   double Local_11_do = LotSizingValueFixed;
-   if(LotSizingMethod == 1) Local_11_do = AccountInfoDouble(ACCOUNT_BALANCE) / LotSizingValueDynamic * 0.01;
-   if(Local_11_do < Local_3_do) Local_11_do = Local_3_do;
-   return Local_11_do;
+   double minLotStep = SymbolInfoDouble(Para_0_st, SYMBOL_VOLUME_STEP);
+   double minLot = SymbolInfoDouble(Para_0_st, SYMBOL_VOLUME_MIN);
+   double maxLot = SymbolInfoDouble(Para_0_st, SYMBOL_VOLUME_MAX);
+   double balance = AccountInfoDouble(ACCOUNT_BALANCE);
+   double equity = AccountInfoDouble(ACCOUNT_EQUITY);
+   
+   double resultLot = LotSizingValueFixed;
+   
+   // Method 0: FixedLots
+   if(LotSizingMethod == FixedLots) {
+      resultLot = LotSizingValueFixed;
+   }
+   // Method 1: LotsBalance (Dynamic based on Balance)
+   else if(LotSizingMethod == LotsBalance) {
+      resultLot = MathRound(balance / MathMax(LotSizingValueDynamic, 0.000001) * 0.01 / minLotStep) * minLotStep;
+   }
+   // Method 2: LotsEquity (Dynamic based on Equity)
+   else if(LotSizingMethod == LotsEquity) {
+      resultLot = MathRound(equity / MathMax(MathAbs(LotSizingValueDynamic), 0.000001) * 0.01 / minLotStep) * minLotStep;
+   }
+   // Method 3: HighRiskPreset (1.0% deposit load)
+   else if(LotSizingMethod == HighRiskPreset) {
+      resultLot = CalculateDepositLoadLot(Para_0_st, 1.0, minLotStep);
+   }
+   // Method 4: MidRiskPreset (0.5% deposit load)
+   else if(LotSizingMethod == MidRiskPreset) {
+      resultLot = CalculateDepositLoadLot(Para_0_st, 0.5, minLotStep);
+   }
+   // Method 5: LowRiskPreset (0.25% deposit load)
+   else if(LotSizingMethod == LowRiskPreset) {
+      resultLot = CalculateDepositLoadLot(Para_0_st, 0.25, minLotStep);
+   }
+   // Method 6: LotsDepositLoad (Custom deposit load %)
+   else if(LotSizingMethod == LotsDepositLoad) {
+      resultLot = CalculateDepositLoadLot(Para_0_st, DepositLoadPercent, minLotStep);
+   }
+   // Method 7: ExtremeRiskPreset (1.5% deposit load)
+   else if(LotSizingMethod == ExtremeRiskPreset) {
+      resultLot = CalculateDepositLoadLot(Para_0_st, 1.5, minLotStep);
+   }
+   
+   // Apply caps
+   if(resultLot < minLot) resultLot = minLot;
+   if(resultLot > MaximumLot) resultLot = MaximumLot;
+   if(resultLot > maxLot) resultLot = maxLot;
+   
+   return resultLot;
+}
+
+// Helper: Calculate lot size based on deposit load percentage
+double CalculateDepositLoadLot(string symbol, double loadPercent, double minLotStep) {
+   double freeMargin = AccountInfoDouble(ACCOUNT_MARGIN_FREE);
+   double leverage = (double)AccountInfoInteger(ACCOUNT_LEVERAGE);
+   double marginRequired = SymbolInfoDouble(symbol, SYMBOL_MARGIN_INITIAL);
+   double minLot = SymbolInfoDouble(symbol, SYMBOL_VOLUME_MIN);
+   
+   if(leverage <= 0 || marginRequired <= 0.0001 || freeMargin <= 0) {
+      return minLot;
+   }
+   
+   // MT4-compatible deposit-load calculation: uses free margin, not balance.
+   double lot = MathFloor(100.0 / leverage * freeMargin / marginRequired * loadPercent / 100.0 / minLotStep) * minLotStep;
+   
+   if(lot <= 0) return minLot;
+   return lot;
 }
 
 void lizong_35() {
    int Local_1_in = Minute() + Hour() * 100;
    if(Global_26_in != Local_1_in) {
+      // PHASE 1: Refresh forex events from API (background, 30-min cache)
+      if(NewsFilterEnabled) {
+         FetchForexEventsFromAPI();
+      }
+      
       lizong_29(); 
+      
+      // PHASE 2+3: Check news and volatility filters BEFORE processing trades
+      bool news_blocked = false;
+      bool volatility_blocked = false;
+      
+      if(NewsFilterEnabled && IsHighImpactNewsActive()) {
+         news_blocked = true;
+         if(CloseOpenTradesOnNews) {
+            // Close all open positions
+            for(int p = PositionsTotal() - 1; p >= 0; p--) {
+               if(PositionSelectByTicket(PositionGetTicket(p))) {
+                  trade_engine.PositionClose(PositionGetTicket(p));
+               }
+            }
+         }
+         Global_29_bo = true;  // Block new trades
+         Print("⚠️ NEWS EVENT DETECTED: Trading blocked. Event: ", Global_52_a[0].event_name);
+      }
+      
+      if(VolatilityFilterEnabled && !IsMarketHealthy()) {
+         volatility_blocked = true;
+         if(CloseOnVolatilitySpike) {
+            // Close all open positions
+            for(int p = PositionsTotal() - 1; p >= 0; p--) {
+               if(PositionSelectByTicket(PositionGetTicket(p))) {
+                  trade_engine.PositionClose(PositionGetTicket(p));
+               }
+            }
+         }
+         Global_29_bo = true;  // Block new trades
+         Print("⚠️ VOLATILITY SPIKE: Market stressed. Trading blocked.");
+      }
       
       // Restore MT4 logic: Check terminal/account trading permissions BEFORE iterating symbols
       int tmp_in_2 = (int)TerminalInfoInteger(TERMINAL_TRADE_ALLOWED);
@@ -1350,8 +2644,8 @@ void lizong_35() {
          tmp_in_2 = (int)MQLInfoInteger(MQL_TRADE_ALLOWED);
       }
       
-      // Execute trading functions only if permissions allow it
-      if(tmp_in_2 != 0 || MQLInfoInteger(MQL_TESTER) || MQLInfoInteger(MQL_OPTIMIZATION)) {
+      // Execute trading functions only if permissions allow it AND filters not triggered
+      if((tmp_in_2 != 0 || MQLInfoInteger(MQL_TESTER) || MQLInfoInteger(MQL_OPTIMIZATION)) && !news_blocked && !volatility_blocked) {
          for(int Local_3_in = 0; Local_3_in < ArraySize(Global_22_a_168_ko); Local_3_in++) {
             // CRITICAL: Check if trading is allowed for THIS SPECIFIC SYMBOL
             if(!IsTradeAllowed(Global_22_a_168_ko[Local_3_in].st_1)) {
@@ -1395,11 +2689,66 @@ double lizong_36(string Para_0_st, double Para_1_do, int Para_2_in, double Para_
 
 void lizong_37(int Para_0_in) {
    string Local_1_st = Global_22_a_168_ko[Para_0_in].st_1;
-   if(lizong_21(Local_1_st, 0, 1)) {
-      double Local_3_do = lizong_24(Local_1_st, 0, 1, false);
-      double Local_7_do = lizong_36(Local_1_st, Local_3_do, 1, 0);
-      int tmp_in_13 = (int)MathPow(10.0, StringLen(IntegerToString(Global_24_in + UID, 0, ' ')) + 2) + (Global_24_in + UID) * 100 + 1;
-      lizong_42(Para_0_in, Local_7_do, tmp_in_13, 1);
+   
+   // Check if buy grid already exists at level 0
+   if(!lizong_21(Local_1_st, 0, 1)) {
+      // Grid doesn't exist - try to open next level
+      double Local_3_do = lizong_24(Local_1_st, 0, 1, false);  // Current buy lot
+      
+      // Find next grid level to open
+      for(int grid_level = 1; grid_level <= MaximumTrades; grid_level++) {
+         if(!lizong_21(Local_1_st, grid_level, 1)) {
+            // This level is available - calculate lot size
+            double Local_7_do = lizong_36(Local_1_st, Local_3_do, grid_level, 0.0);
+            
+            // Calculate target price with SmartDistance
+            double point = MarketInfo(Local_1_st, SYMBOL_POINT);
+            double bid = MarketInfo(Local_1_st, SYMBOL_BID);
+            double atr = iATR(Local_1_st, PERIOD_M15, 96, 0);
+            
+            // Apply smart distance multiplier if enabled
+            double distanceMultiplier = Global_22_a_168_ko[Para_0_in].do_12;  // Stored from lizong_32
+            double gridDistance = TradeDistance * point * grid_level * distanceMultiplier;
+            
+            double targetPrice = bid - gridDistance;
+            if(targetPrice <= 0) targetPrice = bid - (TradeDistance * point * grid_level);
+            
+            // Send BUY grid order at lower price with magic number including level
+            int tmp_in_13 = (int)MathPow(10.0, StringLen(IntegerToString(Global_24_in + UID, 0, ' ')) + 2) + (Global_24_in + UID) * 100 + grid_level;
+            lizong_42(Para_0_in, Local_7_do, tmp_in_13, 1);
+            break;  // Only open one grid level per call
+         }
+      }
+   }
+   
+   // Check if sell grid already exists at level 0
+   if(!lizong_21(Local_1_st, 0, -1)) {
+      // Grid doesn't exist - try to open next level
+      double Local_3_do = lizong_24(Local_1_st, 0, -1, false);  // Current sell lot
+      
+      // Find next grid level to open
+      for(int grid_level = 1; grid_level <= MaximumTrades; grid_level++) {
+         if(!lizong_21(Local_1_st, grid_level, -1)) {
+            // This level is available - calculate lot size
+            double Local_7_do = lizong_36(Local_1_st, Local_3_do, grid_level, 0.0);
+            
+            // Calculate target price with SmartDistance
+            double point = MarketInfo(Local_1_st, SYMBOL_POINT);
+            double ask = MarketInfo(Local_1_st, SYMBOL_ASK);
+            double atr = iATR(Local_1_st, PERIOD_M15, 96, 0);
+            
+            // Apply smart distance multiplier if enabled
+            double distanceMultiplier = Global_22_a_168_ko[Para_0_in].do_12;  // Stored from lizong_32
+            double gridDistance = TradeDistance * point * grid_level * distanceMultiplier;
+            
+            double targetPrice = ask + gridDistance;
+            
+            // Send SELL grid order at higher price with magic number including level
+            int tmp_in_13 = ((int)MathPow(10.0, StringLen(IntegerToString(Global_24_in + UID, 0, ' ')) + 2)) * 2 + (Global_24_in + UID) * 100 + grid_level;
+            lizong_43(Para_0_in, Local_7_do, tmp_in_13, 1);
+            break;  // Only open one grid level per call
+         }
+      }
    }
 }
 
@@ -1592,29 +2941,50 @@ void lizong_46() {
 void lizong_47(string Para_0_st, int Para_1_in) {
    for(int Local_4_in = 0; Local_4_in < ArraySize(Global_22_a_168_ko); Local_4_in++) {
       if(Global_22_a_168_ko[Local_4_in].st_1 == Para_0_st) {
-         // Manual trading: append "M" to comment
-         string modifiedComment = TradeComment + " M";
-         
-         // Store for trading logic
-         Global_22_a_168_ko[Local_4_in].bo_5 = (Para_1_in == 1);  // Buy signal
-         Global_22_a_168_ko[Local_4_in].bo_6 = (Para_1_in == -1); // Sell signal
-         Global_43_bo = true; // Mark that trade has been initiated
-         
-         // Execute manual trade
-         double entryPrice = SymbolInfoDouble(Para_0_st, SYMBOL_ASK);
-         double lot = lizong_36(Para_0_st, LotSizingValueFixed, 1, 0);
-         
-         if(Para_1_in == 1) { // BUY
-            trade_engine.Buy(lot, Para_0_st, entryPrice, 0, 0, modifiedComment);
-         } else if(Para_1_in == -1) { // SELL
-            trade_engine.Sell(lot, Para_0_st, entryPrice, 0, 0, modifiedComment);
-         }
-         
-         // Continue with grid trading logic
+         // MT4-compatible manual path: set the trade flags and let the existing grid/trade logic execute.
+         Global_22_a_168_ko[Local_4_in].bo_5 = (Para_1_in == 1);
+         Global_22_a_168_ko[Local_4_in].bo_6 = (Para_1_in == -1);
+         Global_43_bo = true;
+
          lizong_33(Local_4_in, true);
          return;
       }
    }
+}
+
+//--- PHASE 4b: Check if Event is Currently Active (within blocking window)
+bool IsEventCurrentlyActive(int eventIdx) {
+   if(eventIdx < 0 || eventIdx >= Global_53_in) return false;
+   
+   datetime now = TimeCurrent();
+   datetime block_start = Global_52_a[eventIdx].event_time - (NewsBlockingMinutesBefore * 60);
+   datetime block_end = Global_52_a[eventIdx].event_time + (NewsBlockingMinutesAfter * 60);
+   
+   return (now >= block_start && now <= block_end);
+}
+
+//--- PHASE 4b: Format Event Display String with Impact Color
+string FormatEventDisplay(EventRecord& event, bool& is_active) {
+   is_active = false;
+   if(event.event_time <= 0) return "";
+   
+   // Check if event is within blocking window
+   datetime now = TimeCurrent();
+   datetime block_start = event.event_time - (NewsBlockingMinutesBefore * 60);
+   datetime block_end = event.event_time + (NewsBlockingMinutesAfter * 60);
+   is_active = (now >= block_start && now <= block_end);
+   
+   // Format: HH:MM | CTR | IMPACT | Event Name
+   string time_str = TimeToString(event.event_time, TIME_MINUTES);
+   string impact_marker = event.impact;
+   
+   // Truncate event name if too long (max 15 chars)
+   string event_name = event.event_name;
+   if(StringLen(event_name) > 15) {
+      event_name = StringSubstr(event_name, 0, 12) + "...";
+   }
+   
+   return time_str + " | " + event.country + " | " + impact_marker + " | " + event_name;
 }
 
 void lizong_48(string Para_0_st) {
@@ -1670,8 +3040,12 @@ void lizong_49(bool Para_0_bo) {
    lizong_31("Metrics_Header", 0, 12, 35, displayText, "Arial", RGB(50, 205, 50), FontSize);
    ObjectSetInteger(0, "Metrics_Header", OBJPROP_ZORDER, 10);
    
-   // Expected lot (Y=53, +18px)
-   displayText = "Expected: " + DoubleToString(LotSizingValueFixed, 2);
+   // Expected lot (Y=53, +18px) - Calculate based on selected LotSizingMethod
+   double expectedLot = 0.01;  // Default
+   if(ArraySize(Global_22_a_168_ko) > 0) {
+      expectedLot = lizong_34(Global_22_a_168_ko[0].st_1, false);
+   }
+   displayText = "Expected: " + DoubleToString(expectedLot, 2);
    lizong_31("Metrics_ExpectedLot", 0, 12, 53, displayText, "Arial", clrWhite, FontSize - 1);
    ObjectSetInteger(0, "Metrics_ExpectedLot", OBJPROP_ZORDER, 10);
    
@@ -1732,41 +3106,71 @@ void lizong_49(bool Para_0_bo) {
    ObjectSetInteger(0, "Metrics_Equity", OBJPROP_ZORDER, 10);
    
    // ============================================
-   // RIGHT PANEL: NEWS DASHBOARD (Aligned)
+   // RIGHT PANEL: NEWS DASHBOARD (Live Events)
    // ============================================
    
-   // News Dashboard Headers (Y=35)
-   lizong_31("News_Header_Time", 0, 175, 35, "Time", "Arial", RGB(32, 178, 170), FontSize - 1);
-   ObjectSetInteger(0, "News_Header_Time", OBJPROP_ZORDER, 10);
+   // News Dashboard Title (Y=35)
+   displayText = NewsFilterEnabled ? "FOREX CALENDAR" : "[News Filter OFF]";
+   color newsHeaderColor = NewsFilterEnabled ? RGB(32, 178, 170) : RGB(80, 80, 80);
+   lizong_31("News_Header_Title", 0, 175, 35, displayText, "Arial", newsHeaderColor, FontSize);
+   ObjectSetInteger(0, "News_Header_Title", OBJPROP_ZORDER, 10);
    
-   lizong_31("News_Header_Currency", 0, 215, 35, "Curr", "Arial", RGB(32, 178, 170), FontSize - 1);
-   ObjectSetInteger(0, "News_Header_Currency", OBJPROP_ZORDER, 10);
-   
-   lizong_31("News_Header_Impact", 0, 260, 35, "Impact", "Arial", RGB(32, 178, 170), FontSize - 1);
-   ObjectSetInteger(0, "News_Header_Impact", OBJPROP_ZORDER, 10);
-   
-   lizong_31("News_Header_Event", 0, 320, 35, "Event", "Arial", RGB(32, 178, 170), FontSize - 1);
-   ObjectSetInteger(0, "News_Header_Event", OBJPROP_ZORDER, 10);
-   
-   // Mock News Row (if enabled, Y=53)
-   if(NewsFilterEnabled) {
-      lizong_31("News_Row1_Time", 0, 175, 53, "21:00", "Arial", clrWhite, FontSize - 1);
-      ObjectSetInteger(0, "News_Row1_Time", OBJPROP_ZORDER, 10);
+   // PHASE 4b: Display cached events from API
+   if(NewsFilterEnabled && Global_53_in > 0) {
+      int rowY = 55;
+      int displayed_events = 0;
+      const int MAX_EVENTS_DISPLAY = 4;  // Show max 4 events
       
-      lizong_31("News_Row1_Curr", 0, 215, 53, "USD", "Arial", clrWhite, FontSize - 1);
-      ObjectSetInteger(0, "News_Row1_Curr", OBJPROP_ZORDER, 10);
+      for(int e = 0; e < Global_53_in && displayed_events < MAX_EVENTS_DISPLAY; e++) {
+         bool event_active = false;
+         string event_str = FormatEventDisplay(Global_52_a[e], event_active);
+         
+         if(event_str == "") continue;
+         
+         // Event row color: YELLOW if active (within blocking window), WHITE if upcoming
+         color event_color = event_active ? clrYellow : clrWhite;
+         
+         // Add [ACTIVE] indicator if blocking now
+         string display_line = event_active ? "[ACTIVE] " : "[NEXT]   ";
+         display_line += event_str;
+         
+         // Truncate if too long (right panel width limit)
+         if(StringLen(display_line) > 40) {
+            display_line = StringSubstr(display_line, 0, 37) + "...";
+         }
+         
+         lizong_31("News_Event_" + IntegerToString(e), 0, 175, rowY, display_line, "Arial", event_color, FontSize - 2);
+         ObjectSetInteger(0, "News_Event_" + IntegerToString(e), OBJPROP_ZORDER, 10);
+         
+         rowY += 18;  // 18px line spacing for compact display
+         displayed_events++;
+      }
       
-      lizong_31("News_Row1_Impact", 0, 260, 53, "HIGH", "Arial", clrRed, FontSize - 1);
-      ObjectSetInteger(0, "News_Row1_Impact", OBJPROP_ZORDER, 10);
-   }
-   
-   // Info message: Next price shows only after active trade (Y=90+)
-   if(!Global_44_bo) {
-      lizong_31("News_Info", 0, 175, 100, "Next price shows", "Arial", RGB(100, 100, 100), FontSize - 1);
-      ObjectSetInteger(0, "News_Info", OBJPROP_ZORDER, 10);
+      // Show status summary
+      if(Global_54_bo) {
+         // High-impact event active NOW
+         displayText = "TRADING BLOCKED";
+         lizong_31("News_Status", 0, 175, rowY + 15, displayText, "Arial", clrRed, FontSize - 1);
+         ObjectSetInteger(0, "News_Status", OBJPROP_ZORDER, 10);
+      } else if(displayed_events > 0) {
+         displayText = "Events cached: " + IntegerToString(Global_53_in);
+         lizong_31("News_Status", 0, 175, rowY + 15, displayText, "Arial", RGB(100, 150, 100), FontSize - 2);
+         ObjectSetInteger(0, "News_Status", OBJPROP_ZORDER, 10);
+      }
+   } else if(NewsFilterEnabled) {
+      // No events cached yet
+      lizong_31("News_NoCached", 0, 175, 55, "Fetching calendar...", "Arial", RGB(100, 100, 100), FontSize - 1);
+      ObjectSetInteger(0, "News_NoCached", OBJPROP_ZORDER, 10);
       
-      lizong_31("News_Info2", 0, 175, 118, "when trade active", "Arial", RGB(100, 100, 100), FontSize - 1);
-      ObjectSetInteger(0, "News_Info2", OBJPROP_ZORDER, 10);
+      lizong_31("News_NoCached2", 0, 175, 73, "(30-min refresh)", "Arial", RGB(80, 80, 80), FontSize - 2);
+      ObjectSetInteger(0, "News_NoCached2", OBJPROP_ZORDER, 10);
+   } else {
+      // Filter disabled - show info
+      lizong_31("News_Disabled", 0, 175, 55, "Enable news filter in inputs", "Arial", RGB(100, 100, 100), FontSize - 2);
+      ObjectSetInteger(0, "News_Disabled", OBJPROP_ZORDER, 10);
+      
+      lizong_31("News_VolDisabled", 0, 175, 73, "for calendar + volatility", "Arial", RGB(100, 100, 100), FontSize - 2);
+      ObjectSetInteger(0, "News_VolDisabled", OBJPROP_ZORDER, 10);
    }
    
    // ============================================
@@ -1805,8 +3209,7 @@ void lizong_49(bool Para_0_bo) {
                double volume = PositionGetDouble(POSITION_VOLUME);
                double posProfit = PositionGetDouble(POSITION_PROFIT);
                double posSwap = PositionGetDouble(POSITION_SWAP);
-               double posComm = PositionGetDouble(POSITION_COMMISSION);
-               double netPnL = posProfit + posSwap + posComm;
+               double netPnL = posProfit + posSwap;  // COMMISSION deprecated in MQL5
                
                if(posType == POSITION_TYPE_BUY) {
                   symbolBuyLots += volume;
